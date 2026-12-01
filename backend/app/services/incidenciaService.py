@@ -5,6 +5,7 @@ from services.notifyGroupService import validate_category_group
 
 from models.incidencia import Incidencia
 from models.subincidencia import Subincidencia
+from models.location import Location
 
 from schemas.incidencia import IncidenciaCreate, IncidenciaUpdate
 from schemas.subincidencia import SubincidenciaCreate, SubincidenciaUpdate
@@ -18,13 +19,27 @@ def get_incidencias(db: Session):
     )
 
 
-def get_active_incidencias(db: Session):
-    return (
-        db.query(Incidencia)
-        .filter(Incidencia.is_active == True)
-        .order_by(Incidencia.name.asc())
-        .all()
-    )
+def is_franchise_user(db: Session, user) -> bool:
+    """Usuario final cuya ubicación es de tipo Franquicia."""
+    if user is None or user.role != "user" or user.location_id is None:
+        return False
+    location = db.query(Location).filter(Location.id == user.location_id).first()
+    return location is not None and location.type == "franchise"
+
+
+def is_visible_to(db: Session, incidencia: Incidencia, user) -> bool:
+    """Franquicias: solo categorías 'solo franquicias'. Demás usuarios: todas menos esas.
+    Soporte y admin: todas."""
+    if user is None or user.role != "user":
+        return True
+    return bool(incidencia.franchise_only) == is_franchise_user(db, user)
+
+
+def get_active_incidencias(db: Session, user=None):
+    query = db.query(Incidencia).filter(Incidencia.is_active == True)
+    if user is not None and user.role == "user":
+        query = query.filter(Incidencia.franchise_only == is_franchise_user(db, user))
+    return query.order_by(Incidencia.name.asc()).all()
 
 
 def get_incidencia_by_id(db: Session, incidencia_id: int):
@@ -61,7 +76,8 @@ def create_incidencia(db: Session, incidencia_data: IncidenciaCreate):
     incidencia = Incidencia(
         name=incidencia_data.name,
         is_active=True,
-        notify_group=incidencia_data.notify_group
+        notify_group=incidencia_data.notify_group,
+        franchise_only=incidencia_data.franchise_only
     )
 
     db.add(incidencia)

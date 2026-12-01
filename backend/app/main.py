@@ -107,6 +107,17 @@ with engine.begin() as connection:
             END IF;
         END $$;
     """))
+    connection.execute(text("""
+        DO $$
+        BEGIN
+            -- Categorías solo para franquicias; al crearse la columna se marca Aspel
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                           WHERE table_name = 'incidencias' AND column_name = 'franchise_only') THEN
+                ALTER TABLE incidencias ADD COLUMN franchise_only BOOLEAN NOT NULL DEFAULT FALSE;
+                UPDATE incidencias SET franchise_only = TRUE WHERE name = 'Aspel';
+            END IF;
+        END $$;
+    """))
     # Grupos de aviso iniciales (solo si la tabla está vacía; después se editan en Catálogos)
     connection.execute(text("""
         INSERT INTO notify_groups (key, name, emails)

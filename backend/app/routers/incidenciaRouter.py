@@ -46,7 +46,7 @@ def list_active_incidencias(
         db: Session = Depends(get_db),
         current_user: User = Depends(require_user_or_above)
 ):
-    return incidenciaService.get_active_incidencias(db)
+    return incidenciaService.get_active_incidencias(db, current_user)
 
 
 @router.get(

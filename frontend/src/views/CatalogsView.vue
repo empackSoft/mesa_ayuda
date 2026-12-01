@@ -204,6 +204,18 @@ async function changeNotifyGroup(item, group) {
   }
 }
 
+async function changeFranchiseOnly(item, value) {
+  try {
+    const { data } = await http.put(`/incidencias/${item.id}`, { franchise_only: !!value })
+    replaceItem('incidencia', data)
+    notify(data.franchise_only
+      ? `"${data.name}" ahora solo la ven las franquicias`
+      : `"${data.name}" la ven todas las ubicaciones menos las franquicias`)
+  } catch (e) {
+    notify(errorMessage(e), 'error')
+  }
+}
+
 function groupChanged(group) {
   return (groupDrafts.value[group.id] ?? []).join(',') !== group.emails.join(',')
 }
@@ -348,6 +360,7 @@ async function saveEdit() {
             <v-list-item-subtitle>
               {{ subCount[inc.id] ?? 0 }} subcategoría(s) ·
               {{ groupName(inc.notify_group) }}
+              <span v-if="inc.franchise_only"> · solo franquicias</span>
               <span v-if="!inc.is_active"> · inactiva</span>
             </v-list-item-subtitle>
             <template #append>
@@ -403,6 +416,22 @@ async function saveEdit() {
           </div>
           <div class="text-caption text-secondary-label mt-1">
             Ya asignado el ticket, los avisos van a este grupo, al técnico asignado y a quien lo levantó.
+          </div>
+          <v-switch
+            :model-value="selected.franchise_only"
+            color="primary"
+            hide-details
+            inset
+            density="compact"
+            class="mt-3"
+            label="Solo franquicias"
+            @update:model-value="changeFranchiseOnly(selected, $event)"
+          />
+          <div class="text-caption text-secondary-label">
+            {{ selected.franchise_only
+              ? 'Solo la ven los usuarios de franquicias, y a ellos solo se les muestran las categorías marcadas así.'
+              : 'La ven los usuarios de sucursales, CEDIS y corporativos; las franquicias no.' }}
+            Soporte y administradores ven todas.
           </div>
         </div>
         <form class="d-flex ga-2 px-5 pb-3" @submit.prevent="createSub">

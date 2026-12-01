@@ -11,6 +11,7 @@ from models.incidencia import Incidencia
 from models.subincidencia import Subincidencia
 from models.location import Location
 from services.ticketHistoryService import create_history
+from services import incidenciaService
 import os
 import shutil
 import uuid
@@ -357,6 +358,14 @@ def create_ticket(
         raise HTTPException(
             status_code=400,
             detail="Tu cuenta no tiene ubicación asignada. Pide a un administrador que te la asigne."
+        )
+
+    # Franquicias solo levantan tickets de sus categorías (Aspel) y los demás no de esas
+    incidencia = db.query(Incidencia).filter(Incidencia.id == ticket_data.incidencia_id).first()
+    if not incidenciaService.is_visible_to(db, incidencia, current_user):
+        raise HTTPException(
+            status_code=400,
+            detail="Esta categoría no está disponible para tu ubicación"
         )
 
     new_ticket = Ticket(

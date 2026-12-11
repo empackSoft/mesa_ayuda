@@ -25,5 +25,6 @@ class ForgotPasswordRequest(BaseModel):
 
 
 class ResetPasswordRequest(BaseModel):
-    token: str = Field(..., min_length=10)
+    # Sin mínimo: un token corto o alterado recibe el mismo 400 "El link no es válido o ya venció"
+    token: str = Field(..., max_length=200)
     new_password: str = Field(..., min_length=8, max_length=72)

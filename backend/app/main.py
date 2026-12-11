@@ -29,6 +29,7 @@ from services.departmentService import seed_departments
 from database import SessionLocal
 from security.jwt import SECRET_KEY
 from services.scheduledJobs import start_scheduler, stop_scheduler
+from errors import register_error_handlers
 
 
 
@@ -144,6 +145,9 @@ app = FastAPI(
     docs_url="/mesa_ayuda/api/docs" if ENABLE_DOCS else None,
     openapi_url="/mesa_ayuda/api/openapi.json" if ENABLE_DOCS else None
 )
+
+# Errores de validación y genéricos en español (ver errors.py)
+register_error_handlers(app)
 
 # Si no existe la carpeta tickets la creamos.
 # Los adjuntos NO se publican: solo se descargan por la API, que revisa permisos.

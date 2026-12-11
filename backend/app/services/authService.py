@@ -145,8 +145,19 @@ def request_password_reset(db: Session, email: str):
 
     email = email.strip().lower()
     key = f"reset:email:{email}"
-    if rateLimit.register_hit(key, RESET_WINDOW) > MAX_RESETS_PER_EMAIL:
-        return response
+    # El contador sube exista o no la cuenta, así que avisar del límite no delata qué correos
+    # están registrados. Los intentos bloqueados no suman: la espera no se alarga con cada clic.
+    if rateLimit.count_hits(key, RESET_WINDOW) >= MAX_RESETS_PER_EMAIL:
+        minutes = -(-rateLimit.retry_after(key, RESET_WINDOW) // 60)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                f"Ya solicitaste {MAX_RESETS_PER_EMAIL} links en la última hora. "
+                f"Espera {minutes} minuto(s) y vuelve a intentar. "
+                f"Revisa también tu bandeja de correo no deseado: el último link que te llegó sigue funcionando."
+            )
+        )
+    rateLimit.register_hit(key, RESET_WINDOW)
 
     user = (
         db.query(User)

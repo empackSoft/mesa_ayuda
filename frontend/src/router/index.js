@@ -42,6 +42,13 @@ const routes = [
         meta: { title: 'Detalle de ticket' },
       },
       {
+        // Tickets donde me mencionaron con @ y los que esperan mi autorización
+        path: 'autorizaciones',
+        name: 'authorizations',
+        component: () => import('../views/AuthorizationsView.vue'),
+        meta: { title: 'Autorizaciones' }, // "Menciones" para quien no autoriza (ver MainLayout)
+      },
+      {
         path: 'dashboard',
         name: 'dashboard',
         component: () => import('../views/DashboardView.vue'),

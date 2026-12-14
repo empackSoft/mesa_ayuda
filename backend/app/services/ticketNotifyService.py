@@ -5,12 +5,17 @@ from services.emailService import send_email, build_ticket_link
 from services.emailTemplates import render_ticket_email
 from services.notificationService import create_notifications
 from services.notifyGroupService import ALWAYS_GROUP, get_group_emails, get_all_group_emails
+from services.ticketParticipantService import participant_emails
+from services.supervisionService import supervisor_emails
 
 # Avisos por correo de un ticket: UN solo correo por evento.
 # - Para: quien levantó el ticket (salvo en notas internas).
 # - CC, antes de asignarse: todos los grupos de aviso.
 # - CC, ya asignado: el grupo de la categoría + el técnico asignado.
 # - CC siempre: el grupo "Siempre en copia".
+# - CC, salvo en notas internas: los mencionados con @ (supervisores, jefes).
+# - CC, salvo en notas internas: quienes supervisan el ticket, según su nivel de aviso
+#   (resumen: nuevo y cerrado/cancelado; todo: cada aviso público).
 # Los grupos y sus correos están en la tabla notify_groups (se editan en Catálogos).
 # Los mismos destinatarios que tienen cuenta reciben además el aviso de la campanita.
 
@@ -53,15 +58,26 @@ def notify_ticket(
         actor=None,
         footer: str = None,
         kind: str = "ticket_update",
-        conversation: dict = None
+        conversation: dict = None,
+        skip_participant_ids=()
 ):
     """
     conversation: en los avisos de comentario, el mensaje anterior y el nuevo
     ({"older": bool, "messages": [...]}); reemplaza al detalle del ticket en el correo.
+    skip_participant_ids: mencionados que ya recibieron su propio aviso de este evento.
     """
     creator = ticket.created_by
     to = [creator.email] if include_creator and creator and creator.email else []
     cc = staff_recipients(db, ticket)
+    # Los mencionados siguen lo público del ticket; las notas internas nunca les llegan
+    if include_creator:
+        cc = cc + participant_emails(ticket, exclude_user_ids=skip_participant_ids)
+        event = (
+            "new" if kind == "new_ticket"
+            else "final" if ticket.status in ("closed", "cancelled")
+            else "update"
+        )
+        cc = cc + supervisor_emails(db, ticket, event)
 
     # Ticket nuevo: va el detalle completo. Avisos sobre uno existente: solo lo que pasó.
     is_new = kind == "new_ticket"

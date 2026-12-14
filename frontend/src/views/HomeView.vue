@@ -23,6 +23,15 @@ const shortcuts = computed(() => [
     show: true,
   },
   {
+    title: auth.canAuthorize ? 'Autorizaciones' : 'Menciones',
+    text: auth.canAuthorize
+      ? 'Tickets en los que te mencionan o te piden autorizar'
+      : 'Tickets de otras personas en los que te mencionan',
+    icon: auth.canAuthorize ? 'shield-check' : 'at-sign',
+    to: { name: 'authorizations' },
+    show: true,
+  },
+  {
     title: 'Dashboard',
     text: 'Indicadores y tiempos de resolución',
     icon: 'chart-column',

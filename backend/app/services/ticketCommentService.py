@@ -6,6 +6,7 @@ from models.ticketComment import TicketComment
 from services.ticketHistoryService import create_history
 from schemas.ticketComment import TicketCommentCreate
 from services.ticketNotifyService import notify_ticket
+from services.ticketParticipantService import add_mentions, has_guest_access
 
 def find_ticket_or_404(db: Session, ticket_id: int):
     ticket = (
@@ -105,8 +106,8 @@ def create_comment(
 
     # Reglas por rol
     if current_user.role == "user":
-        # El usuario solo comenta en SUS tickets
-        if ticket.created_by_user_id != current_user.id:
+        # El usuario comenta en SUS tickets, en los que lo mencionaron o en los que supervisa
+        if ticket.created_by_user_id != current_user.id and not has_guest_access(ticket, current_user):
             raise HTTPException(
                 status_code=403,
                 detail="No puedes comentar en un ticket que no es tuyo"
@@ -118,6 +119,23 @@ def create_comment(
                 status_code=403,
                 detail="No tienes permiso para escribir comentarios internos"
             )
+
+    mention_ids = comment_data.mention_user_ids or []
+    if (mention_ids or comment_data.request_authorization) and is_internal:
+        raise HTTPException(
+            status_code=400,
+            detail="Las menciones solo van en mensajes públicos, no en notas internas"
+        )
+    if comment_data.request_authorization and not mention_ids:
+        raise HTTPException(
+            status_code=400,
+            detail="Menciona con @ a quien debe autorizar"
+        )
+
+    # Primero las menciones: si alguna no es válida, no se guarda el comentario
+    mentioned = add_mentions(
+        db, ticket, current_user, mention_ids, comment_data.request_authorization, comment_data.body
+    )
 
     new_comment = TicketComment(
         ticket_id=ticket.id,
@@ -151,7 +169,9 @@ def create_comment(
         ),
         include_creator=not is_internal,
         actor=current_user,
-        conversation=build_conversation_excerpt(db, ticket, new_comment)
+        conversation=build_conversation_excerpt(db, ticket, new_comment),
+        # Los mencionados en este mensaje ya recibieron su propio aviso
+        skip_participant_ids=[p.user_id for p in mentioned]
     )
 
     return new_comment
@@ -170,8 +190,8 @@ def list_comments(
     )
 
     if current_user.role == "user":
-        # Solo sus propios tickets
-        if ticket.created_by_user_id != current_user.id:
+        # Sus propios tickets, en los que lo mencionaron o los que supervisa
+        if ticket.created_by_user_id != current_user.id and not has_guest_access(ticket, current_user):
             raise HTTPException(
                 status_code=403,
                 detail="No puedes ver los comentarios de este ticket"

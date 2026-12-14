@@ -1,6 +1,6 @@
 import { h } from 'vue'
 import {
-  ArrowDown, ArrowLeft, ArrowUp, Ban, Briefcase, Handshake, UserCheck, CircleHelp, Map, Bell, BellOff, Building2, CheckCheck, KeyRound, RotateCcw,
+  ArrowDown, ArrowLeft, ArrowUp, AtSign, Ban, Forward, ShieldCheck, Undo2, Briefcase, Handshake, UserCheck, CircleHelp, Map, Bell, BellOff, Building2, CheckCheck, KeyRound, RotateCcw,
   ThumbsDown, ThumbsUp, Volume2, VolumeX, Calendar, Check, ChartColumn, ChevronDown,
   ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Circle,
   CircleAlert, CircleCheck, CircleDot, CircleX, ClipboardPaste, Clock, Download,
@@ -17,6 +17,10 @@ const ICONS = {
   'arrow-down': ArrowDown,
   'arrow-left': ArrowLeft,
   'arrow-up': ArrowUp,
+  'at-sign': AtSign,
+  forward: Forward,
+  'shield-check': ShieldCheck,
+  'undo-2': Undo2,
   ban: Ban,
   briefcase: Briefcase,
   handshake: Handshake,

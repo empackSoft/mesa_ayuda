@@ -11,6 +11,7 @@ from schemas.auth import (
     ResetPasswordRequest
 )
 
+from services.supervisionService import has_supervisions
 from services.authService import (
     login_user,
     change_own_password,
@@ -60,13 +61,16 @@ def logout(response: Response):
 
 @router.get("/me")
 def me(
+        db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user)
 ):
     return {
         "id": current_user.id,
         "name": current_user.name,
         "email": current_user.email,
-        "role": current_user.role
+        "role": current_user.role,
+        "can_authorize": bool(current_user.can_authorize),
+        "supervises": has_supervisions(db, current_user.id)
     }
 
 

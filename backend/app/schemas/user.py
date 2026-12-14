@@ -10,6 +10,7 @@ class UserCreate(BaseModel):
     role: str = Field(default="user")
     location_id: Optional[int] = None
     department_id: int
+    can_authorize: bool = False
 
 
 class UserUpdate(BaseModel):
@@ -20,6 +21,7 @@ class UserUpdate(BaseModel):
     location_id: Optional[int] = None
     department_id: Optional[int] = None
     is_active: Optional[bool] = None
+    can_authorize: Optional[bool] = None
 
 
 class UserResponse(BaseModel):
@@ -30,11 +32,40 @@ class UserResponse(BaseModel):
     location_id: Optional[int]
     department_id: Optional[int] = None
     is_active: bool
+    can_authorize: bool = False
     created_at: datetime
     updated_at: Optional[datetime]
 
     class Config:
         from_attributes = True
+
+
+class UserMentionResponse(BaseModel):
+    """Lo mínimo para el buscador de @menciones (cualquier usuario lo ve)."""
+    id: int
+    name: str
+    email: str
+    role: str
+    location_name: Optional[str] = None
+    can_authorize: bool = False
+
+
+class UserMentionResponseSuggested(UserMentionResponse):
+    suggested: bool = False
+
+
+class SupervisionItem(BaseModel):
+    scope_type: str = Field(..., pattern="^(location|user|department)$")
+    scope_id: int
+    notify_level: str = Field(default="summary", pattern="^(none|summary|all)$")
+
+
+class SupervisionSetRequest(BaseModel):
+    items: list[SupervisionItem] = Field(default_factory=list, max_length=200)
+
+
+class SupervisionItemResponse(SupervisionItem):
+    scope_name: str
 
 
 class StaffResponse(BaseModel):

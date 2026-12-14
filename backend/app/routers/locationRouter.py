@@ -7,6 +7,7 @@ from dependencies.auth import require_admin, require_user_or_above
 from schemas.location import LocationCreate, LocationUpdate, LocationResponse
 
 from services import locationService
+from services.supervisionService import supervisors_by_location
 
 from models.user import User
 
@@ -26,6 +27,15 @@ def list_locations(
         current_user: User = Depends(require_user_or_above)
 ):
     return locationService.get_locations(db)
+
+
+@router.get("/supervisors")
+def location_supervisors(
+        db: Session = Depends(get_db),
+        current_user: User = Depends(require_admin)
+):
+    """Quién supervisa cada ubicación: {location_id: [nombres]}."""
+    return supervisors_by_location(db)
 
 
 @router.post(

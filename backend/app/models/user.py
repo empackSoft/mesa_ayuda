@@ -1,4 +1,5 @@
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey
+from sqlalchemy.orm import relationship
 from datetime import datetime
 
 from database import Base
@@ -19,6 +20,9 @@ class User(Base):
 
     role = Column(String(50), nullable=False, default="user")
 
+    # Se le puede pedir que autorice tickets (supervisor, jefe, director). Lo activa un admin.
+    can_authorize = Column(Boolean, nullable=False, default=False, server_default="false")
+
     # Ubicación del usuario; sus tickets se registran con ella
     location_id = Column(Integer, ForeignKey("locations.id"), nullable=True)
 
@@ -34,6 +38,9 @@ class User(Base):
         default=datetime.utcnow,
         onupdate=datetime.utcnow
     )
+
+    # Solo lectura (para mostrar la sucursal, ej. en el buscador de @menciones)
+    location = relationship("Location", lazy="joined", viewonly=True)
 
 # Para que las llaves foráneas resuelvan aunque un script solo importe User
 from models.location import Location  # noqa: E402,F401

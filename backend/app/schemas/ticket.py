@@ -31,6 +31,26 @@ class TicketSurveyResponse(BaseModel):
     created_at: Optional[datetime]
 
 
+class TicketParticipantResponse(BaseModel):
+    user_id: int
+    name: Optional[str] = None
+    email: Optional[str] = None
+    role: Optional[str] = None
+    location_name: Optional[str] = None
+    # None (solo mencionado) | pending | approved | rejected | forwarded | withdrawn
+    approval_status: Optional[str] = None
+    approval_requested_by_user_id: Optional[int] = None
+    approval_requested_by_name: Optional[str] = None
+    approval_requested_at: Optional[datetime] = None
+    decided_at: Optional[datetime] = None
+    decision_comment: Optional[str] = None
+
+
+class TicketAuthorizationDecision(BaseModel):
+    approve: bool
+    comment: Optional[str] = Field(default=None, max_length=2000)
+
+
 class TicketResponse(BaseModel):
     id: int
 
@@ -66,6 +86,10 @@ class TicketResponse(BaseModel):
     feedback_state: Optional[str] = None
     feedback_due_at: Optional[datetime] = None
     survey: Optional[TicketSurveyResponse] = None
+
+    # Mencionados con @ y estado de la autorización: pending | rejected | approved | None
+    participants: list[TicketParticipantResponse] = []
+    authorization_state: Optional[str] = None
 
 
 class TicketPage(BaseModel):

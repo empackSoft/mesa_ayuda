@@ -27,8 +27,10 @@ from schemas.ticket import (
     TicketSurveyCreate,
     TicketReopen,
     TicketUserRatingCreate,
-    TicketUserRatingState
+    TicketUserRatingState,
+    TicketAuthorizationDecision
 )
+from services.ticketParticipantService import decide, withdraw, list_my_participations
 
 from services.ticketService import (
     create_ticket,
@@ -40,7 +42,8 @@ from services.ticketService import (
     assign_ticket,
     upload_attachment,
     get_attachment,
-    list_attachments
+    list_attachments,
+    build_ticket_response
 )
 
 from models.user import User
@@ -103,10 +106,12 @@ def list_tickets(
         page_size: int = 25,
         sort_by: str = "id",
         sort_desc: bool = True,
+        scope: str = "mine",
         db: Session = Depends(get_db),
         current_user: User = Depends(require_user_or_above)
 ):
     return get_tickets(
+        scope=scope,
         db=db,
         status=status,
         priority=priority,
@@ -136,6 +141,22 @@ def list_pending_feedback(
         current_user: User = Depends(require_user_or_above)
 ):
     return get_pending_feedback(db, current_user)
+
+# Tickets donde me mencionaron con @; pending_only: los que esperan mi autorización
+@router.get(
+    "/authorizations",
+    response_model=list[TicketResponse]
+)
+def list_my_authorizations(
+        pending_only: bool = False,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(require_user_or_above)
+):
+    return [
+        build_ticket_response(t)
+        for t in list_my_participations(db, current_user, pending_only)
+    ]
+
 
 @router.get(
     "/{ticket_id}",
@@ -406,3 +427,31 @@ def list_ticket_comments(
         ticket_id=ticket_id,
         current_user=current_user
     )
+
+
+# El mencionado responde la solicitud: Autorizar o No autorizar (con motivo)
+@router.post(
+    "/{ticket_id}/authorization",
+    response_model=TicketResponse
+)
+def decide_ticket_authorization(
+        ticket_id: int,
+        data: TicketAuthorizationDecision,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(require_user_or_above)
+):
+    return build_ticket_response(decide(db, ticket_id, data.approve, data.comment, current_user))
+
+
+# Soporte o quien la pidió retira una solicitud de autorización (pendiente o rechazada)
+@router.post(
+    "/{ticket_id}/authorization/{user_id}/withdraw",
+    response_model=TicketResponse
+)
+def withdraw_ticket_authorization(
+        ticket_id: int,
+        user_id: int,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(require_user_or_above)
+):
+    return build_ticket_response(withdraw(db, ticket_id, user_id, current_user))

@@ -34,8 +34,24 @@ export const ticketsApi = {
       }),
 
   comments: (id) => http.get(`/tickets/${id}/comments`).then((r) => r.data),
-  addComment: (id, body, isInternal) =>
-    http.post(`/tickets/${id}/comments`, { body, is_internal: isInternal }).then((r) => r.data),
+  // mentions: ids de las personas mencionadas con @; requestAuthorization: pedirles autorizar
+  addComment: (id, body, isInternal, mentions = [], requestAuthorization = false) =>
+    http
+      .post(`/tickets/${id}/comments`, {
+        body,
+        is_internal: isInternal,
+        mention_user_ids: mentions,
+        request_authorization: requestAuthorization,
+      })
+      .then((r) => r.data),
+
+  // Autorizaciones pedidas con @
+  authorizations: (pendingOnly = false) =>
+    http.get('/tickets/authorizations', { params: { pending_only: pendingOnly } }).then((r) => r.data),
+  decideAuthorization: (id, approve, comment) =>
+    http.post(`/tickets/${id}/authorization`, { approve, comment }).then((r) => r.data),
+  withdrawAuthorization: (id, userId) =>
+    http.post(`/tickets/${id}/authorization/${userId}/withdraw`).then((r) => r.data),
 
   attachments: (id) => http.get(`/tickets/${id}/attachments`).then((r) => r.data),
   uploadAttachment: (id, file) => {
@@ -66,6 +82,13 @@ export const locationsApi = {
 export const usersApi = {
   staff: () => http.get('/users/staff').then((r) => r.data),
   requesters: () => http.get('/users/requesters').then((r) => r.data),
+  // Buscador del @ (nombre o correo, mínimo 2 letras). Con ticketId sugiere primero
+  // a los supervisores del ticket que pueden autorizar (aunque aún no se escriba nada)
+  search: (q, ticketId) =>
+    http.get('/users/search', { params: { q, ticket_id: ticketId || undefined } }).then((r) => r.data),
+  mySupervision: () => http.get('/users/me/supervision').then((r) => r.data),
+  supervisions: (userId) => http.get(`/users/${userId}/supervisions`).then((r) => r.data),
+  setSupervisions: (userId, items) => http.put(`/users/${userId}/supervisions`, { items }).then((r) => r.data),
 }
 
 export const accountApi = {

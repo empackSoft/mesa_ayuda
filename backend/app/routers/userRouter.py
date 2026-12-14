@@ -1,27 +1,43 @@
+from typing import Optional
+
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from dependencies.database import get_db
 from dependencies.auth import (
     require_admin,
-    require_support_or_admin
+    require_support_or_admin,
+    require_user_or_above
 )
 
 from models.user import User
+from models.ticket import Ticket
 
 from schemas.user import (
     UserCreate,
     UserUpdate,
     UserResponse,
     StaffResponse,
-    RequesterResponse
+    RequesterResponse,
+    UserMentionResponse,
+    UserMentionResponseSuggested,
+    SupervisionSetRequest,
+    SupervisionItemResponse
 )
 
+from services.supervisionService import (
+    list_user_supervisions,
+    set_user_supervisions,
+    suggested_authorizers,
+    supervision_filters
+)
+from services.ticketParticipantService import can_mention
 from services.userService import (
     create_user,
     get_users,
     get_staff_users,
     get_requesters,
+    search_users_for_mention,
     get_user_by_id,
     update_user,
     deactivate_user
@@ -59,6 +75,54 @@ def list_users(
         current_user: User = Depends(require_admin)
 ):
     return get_users(db)
+
+
+# Buscador del @ en la conversación de un ticket (cualquier usuario con sesión)
+@router.get(
+    "/search",
+    response_model=list[UserMentionResponseSuggested]
+)
+def search_users(
+        q: str = "",
+        ticket_id: Optional[int] = None,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(require_user_or_above)
+):
+    # Con ticket_id se sugieren primero los supervisores del ticket que pueden autorizar
+    suggested = []
+    if ticket_id:
+        ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
+        if ticket is not None and can_mention(ticket, current_user):
+            suggested = [u for u in suggested_authorizers(db, ticket) if u.id != current_user.id]
+    return search_users_for_mention(db, q, suggested=suggested)
+
+
+@router.get("/me/supervision")
+def my_supervision(
+        db: Session = Depends(get_db),
+        current_user: User = Depends(require_user_or_above)
+):
+    """Filtros de la pestaña "De mi equipo": ubicaciones y solicitantes de los tickets que supervisa."""
+    return supervision_filters(db, current_user)
+
+
+@router.get("/{user_id}/supervisions", response_model=list[SupervisionItemResponse])
+def get_supervisions(
+        user_id: int,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(require_admin)
+):
+    return list_user_supervisions(db, user_id)
+
+
+@router.put("/{user_id}/supervisions", response_model=list[SupervisionItemResponse])
+def put_supervisions(
+        user_id: int,
+        data: SupervisionSetRequest,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(require_admin)
+):
+    return set_user_supervisions(db, user_id, data.items, current_user)
 
 
 # Soporte/admin activos, para elegir a quién asignar un ticket

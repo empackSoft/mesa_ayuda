@@ -1,3 +1,4 @@
+from sqlalchemy import or_
 from schemas.user import UserCreate, UserUpdate
 from security.password import hash_password, set_user_password
 from sqlalchemy.orm import Session
@@ -19,6 +20,46 @@ def get_users(db: Session):
         .order_by(User.id.desc())
         .all()
     )
+
+
+def _mention_item(u, suggested=False):
+    return {
+        "id": u.id,
+        "name": u.name,
+        "email": u.email,
+        "role": u.role,
+        "location_name": u.location.name if u.location else None,
+        "can_authorize": bool(u.can_authorize),
+        "suggested": suggested,
+    }
+
+
+def search_users_for_mention(db: Session, q: str, limit: int = 8, suggested=()):
+    """
+    Buscador del @: usuarios activos por nombre o correo (al menos 2 letras).
+    `suggested`: supervisores del ticket que pueden autorizar; van primero (y solos si aún no se escribe).
+    """
+    q = (q or "").strip().lstrip("@")
+    low = q.lower()
+    first = [
+        _mention_item(u, True) for u in suggested
+        if not low or low in u.name.lower() or low in (u.email or "").lower()
+    ]
+    if len(q) < 2:
+        return first[:limit]
+    pattern = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    users = (
+        db.query(User)
+        .filter(
+            User.is_active == True,  # noqa: E712
+            or_(User.name.ilike(pattern, escape="\\"), User.email.ilike(pattern, escape="\\"))
+        )
+        .order_by(User.name.asc())
+        .limit(limit)
+        .all()
+    )
+    seen = {item["id"] for item in first}
+    return (first + [_mention_item(u) for u in users if u.id not in seen])[:limit]
 
 
 def get_staff_users(db: Session):
@@ -155,6 +196,7 @@ def create_user(
         password_hash=hash_password(user_data.password),
         role=user_data.role,
         location_id=user_data.location_id,
+        can_authorize=user_data.can_authorize,
         department_id=user_data.department_id,
         is_active=True
     )

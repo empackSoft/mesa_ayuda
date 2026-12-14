@@ -12,6 +12,7 @@ from schemas.auth import LoginRequest
 from security import rateLimit
 from security.password import verify_password, hash_password, set_user_password
 from security.jwt import create_access_token
+from services.supervisionService import has_supervisions
 from services.emailService import send_email, FRONTEND_URL, FAKE_EMAIL_SUFFIX
 from services.emailTemplates import render_password_reset_email
 
@@ -88,7 +89,9 @@ def login_user(
         "user_id": user.id,
         "name": user.name,
         "email": user.email,
-        "role": user.role
+        "role": user.role,
+        "can_authorize": bool(user.can_authorize),
+        "supervises": has_supervisions(db, user.id)
     }
 
 

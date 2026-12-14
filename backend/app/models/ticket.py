@@ -93,7 +93,16 @@ class Ticket(Base):
         uselist=False
     )
 
+    # Mencionados con @ (supervisores, jefes) y sus autorizaciones
+    participants = relationship(
+        "TicketParticipant",
+        back_populates="ticket",
+        cascade="all, delete-orphan",
+        order_by="TicketParticipant.id"
+    )
+
 # Modelos a los que apuntan las relaciones de Ticket por nombre: se registran aquí
 # para que los scripts que solo importan Ticket no fallen al configurar el mapper.
 from models.location import Location  # noqa: E402,F401
 from models.ticketSurvey import TicketSurvey  # noqa: E402,F401
+from models.ticketParticipant import TicketParticipant  # noqa: E402,F401

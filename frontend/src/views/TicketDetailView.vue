@@ -12,6 +12,7 @@ import { useAuthStore } from '../stores/auth'
 import { useFeedbackStore } from '../stores/feedback'
 import { formatDateTime, timeAgo } from '../utils/format'
 import {
+  APPROVAL_COLORS, APPROVAL_ICONS, APPROVAL_LABELS,
   PRIORITY_COLORS, PRIORITY_LABELS, RATING_LABELS, STATUS_COLORS, STATUS_LABELS, STATUS_TRANSITIONS,
   historyText, isFinal, label,
 } from '../utils/labels'
@@ -27,7 +28,7 @@ const staff = ref([])
 const loading = ref(false)
 const loadError = ref('')
 const notFound = ref(false)
-const busy = ref('') // acción en curso: 'assign', 'status', 'priority', 'close', 'cancel'
+const busy = ref('') // acción en curso: 'assign', 'status', 'priority', 'close', 'cancel', 'approve', 'reject', 'withdraw'
 const confirmClose = ref(false)
 const cancelDialog = ref(false)
 const cancelReason = ref('')
@@ -38,12 +39,43 @@ const closed = computed(() => isFinal(ticket.value?.status))
 
 const isOwner = computed(() => ticket.value?.created_by_user_id === auth.user?.id)
 
+// --- Menciones y autorizaciones ---
+const participants = computed(() => ticket.value?.participants ?? [])
+const myParticipation = computed(() => participants.value.find((p) => p.user_id === auth.user?.id))
+// Mencionado que no es dueño ni soporte: solo ve, conversa y autoriza
+// Mencionado o supervisor: ve y conversa, pero no gestiona el ticket
+const isMentionOnly = computed(() => !isOwner.value && !auth.isStaff)
+const isSupervisorView = computed(() => isMentionOnly.value && !myParticipation.value)
+const pendingApprovers = computed(() => participants.value.filter((p) => p.approval_status === 'pending'))
+const rejectedApprovers = computed(() => participants.value.filter((p) => p.approval_status === 'rejected'))
+const approvedApprovers = computed(() => participants.value.filter((p) => p.approval_status === 'approved'))
+const blocked = computed(() => ['pending', 'rejected'].includes(ticket.value?.authorization_state))
+const canDecide = computed(() => myParticipation.value?.approval_status === 'pending' && !closed.value)
+const decisionComment = ref('')
+const rejectDialog = ref(false)
+
+function names(list) {
+  return list.map((p) => p.name).join(', ')
+}
+
+function canWithdraw(p) {
+  return (
+    !closed.value &&
+    ['pending', 'rejected'].includes(p.approval_status) &&
+    (auth.isStaff || p.approval_requested_by_user_id === auth.user?.id)
+  )
+}
+
 // Mismas reglas que CANCELLABLE_STATUSES / ensure_ticket_access en ticketService.py
 const canCancel = computed(
   () => ['open', 'in_progress', 'pending'].includes(ticket.value?.status) && (auth.isStaff || isOwner.value),
 )
 
-const staffById = computed(() => Object.fromEntries(staff.value.map((u) => [String(u.id), u.name])))
+// Nombres para el historial: soporte y mencionados
+const usersById = computed(() => ({
+  ...Object.fromEntries(participants.value.map((p) => [String(p.user_id), p.name])),
+  ...Object.fromEntries(staff.value.map((u) => [String(u.id), u.name])),
+}))
 
 // "Cerrar" usa su propio endpoint; aquí solo los demás pasos del flujo
 const nextStatuses = computed(() =>
@@ -144,6 +176,50 @@ async function cancelTicket() {
   await run('cancel', () => ticketsApi.cancel(ticket.value.id, cancelReason.value.trim()), 'Ticket cancelado')
 }
 
+async function refreshTicket() {
+  try {
+    ticket.value = await ticketsApi.get(ticketId.value)
+  } catch {
+    // Si falla, se queda lo que ya se mostraba
+  }
+}
+
+// Al comentar con menciones cambian los participantes y el estado de la autorización
+function onCommented(info) {
+  if (info?.mentioned) refreshTicket()
+  loadHistory()
+}
+
+async function approve() {
+  await run(
+    'approve',
+    () => ticketsApi.decideAuthorization(ticket.value.id, true, decisionComment.value.trim() || null),
+    'Autorizaste el ticket',
+  )
+  decisionComment.value = ''
+  conversation.value?.load()
+}
+
+async function reject() {
+  if (decisionComment.value.trim().length < 5) return
+  rejectDialog.value = false
+  await run(
+    'reject',
+    () => ticketsApi.decideAuthorization(ticket.value.id, false, decisionComment.value.trim()),
+    'Registramos que no autorizas el ticket',
+  )
+  decisionComment.value = ''
+  conversation.value?.load()
+}
+
+function withdrawRequest(p) {
+  run(
+    'withdraw',
+    () => ticketsApi.withdrawAuthorization(ticket.value.id, p.user_id),
+    `Se retiró la solicitud de autorización a ${p.name}`,
+  )
+}
+
 function onAnswered(updated, kind) {
   ticket.value = updated
   feedback.remove(updated.id)
@@ -165,13 +241,13 @@ watch(ticketId, load, { immediate: true })
 
 <template>
   <v-btn
-    :to="{ name: 'tickets' }"
+    :to="isSupervisorView ? { name: 'tickets', query: { scope: 'team' } } : { name: isMentionOnly ? 'authorizations' : 'tickets' }"
     variant="text"
     prepend-icon="arrow-left"
     class="mb-4 ml-n3"
     exact
   >
-    Tickets
+    {{ isSupervisorView ? 'De mi equipo' : isMentionOnly ? (auth.canAuthorize ? 'Autorizaciones' : 'Menciones') : 'Tickets' }}
   </v-btn>
 
   <v-progress-linear v-if="loading && !ticket" indeterminate color="primary" />
@@ -215,6 +291,89 @@ watch(ticketId, load, { immediate: true })
       <div v-if="ticket.cancel_reason" class="text-body-2">Motivo: {{ ticket.cancel_reason }}</div>
     </v-alert>
 
+    <!-- Estado de la autorización (pedida con @) -->
+    <v-alert
+      v-if="pendingApprovers.length && !closed"
+      type="warning"
+      variant="tonal"
+      icon="clock"
+      class="mb-4"
+    >
+      <div class="font-weight-medium">Esperando autorización de {{ names(pendingApprovers) }}</div>
+      <div class="text-body-2">Soporte no puede avanzar el ticket hasta recibirla.</div>
+    </v-alert>
+    <v-alert
+      v-else-if="rejectedApprovers.length && !closed"
+      type="error"
+      variant="tonal"
+      icon="circle-x"
+      class="mb-4"
+    >
+      <div class="font-weight-medium">No autorizado por {{ names(rejectedApprovers) }}</div>
+      <div v-for="p in rejectedApprovers" :key="p.user_id" class="text-body-2">
+        <template v-if="p.decision_comment">{{ p.name }}: {{ p.decision_comment }}</template>
+      </div>
+      <div class="text-body-2 mt-1">
+        Aclara en la conversación y vuelve a pedir la autorización mencionando con @, o retira la solicitud.
+      </div>
+    </v-alert>
+    <v-alert
+      v-else-if="approvedApprovers.length"
+      type="success"
+      variant="tonal"
+      icon="circle-check"
+      class="mb-4"
+    >
+      <span v-for="(p, i) in approvedApprovers" :key="p.user_id">
+        <template v-if="i">; </template>Autorizado por <strong>{{ p.name }}</strong>, {{ formatDateTime(p.decided_at) }}
+      </span>
+    </v-alert>
+
+    <!-- Mencionado: me piden autorizar -->
+    <v-card v-if="canDecide" class="pa-5 mb-4 decision-card">
+      <div class="d-flex align-center mb-2">
+        <v-icon icon="shield-check" size="20" class="mr-2 text-primary" />
+        <span class="font-weight-medium">Se solicita tu autorización</span>
+      </div>
+      <p class="text-body-2 mb-4">
+        {{ myParticipation.approval_requested_by_name ?? 'Alguien' }} te pidió autorizar este ticket
+        el {{ formatDateTime(myParticipation.approval_requested_at) }}. Revisa la descripción y la conversación.
+        Si necesitas que lo autorice otra persona, menciónala con @ en la conversación y marca
+        "Pedir autorización".
+      </p>
+      <label class="field-label">Comentario <span class="text-secondary-label">(opcional al autorizar)</span></label>
+      <v-textarea
+        v-model="decisionComment"
+        rows="2"
+        auto-grow
+        maxlength="2000"
+        hide-details
+        placeholder="Ej. Autorizado, se puede proceder con la compra"
+        class="mb-4"
+      />
+      <div class="d-flex flex-wrap ga-2">
+        <v-btn
+          color="success"
+          prepend-icon="circle-check"
+          :loading="busy === 'approve'"
+          :disabled="!!busy"
+          @click="approve"
+        >
+          Autorizar
+        </v-btn>
+        <v-btn
+          color="error"
+          variant="tonal"
+          prepend-icon="circle-x"
+          :loading="busy === 'reject'"
+          :disabled="!!busy"
+          @click="rejectDialog = true"
+        >
+          No autorizar
+        </v-btn>
+      </div>
+    </v-card>
+
     <!-- Solicitante: confirmar la solución y calificar -->
     <v-card v-if="isOwner && ticket.feedback_state" class="pa-5 mb-4 feedback-card" data-tour="ticket-feedback">
       <div class="font-weight-medium mb-3">
@@ -240,7 +399,7 @@ watch(ticketId, load, { immediate: true })
 
     <v-row>
       <v-col cols="12" md="8" order="2" order-md="1" data-tour="ticket-conversation">
-        <TicketConversation ref="conversation" :ticket="ticket" @commented="loadHistory" />
+        <TicketConversation ref="conversation" :ticket="ticket" @commented="onCommented" />
       </v-col>
 
       <v-col cols="12" md="4" order="1" order-md="2" class="d-flex flex-column ga-4">
@@ -286,8 +445,55 @@ watch(ticketId, load, { immediate: true })
           </v-btn>
         </v-card>
 
+        <!-- Personas mencionadas y sus autorizaciones -->
+        <v-card v-if="participants.length" class="pa-5">
+          <div class="d-flex align-center mb-3">
+            <v-icon icon="at-sign" size="18" class="mr-2 text-secondary-label" />
+            <span class="font-weight-medium">Personas mencionadas</span>
+          </div>
+          <div v-for="p in participants" :key="p.user_id" class="participant">
+            <div class="d-flex align-start ga-2">
+              <div class="flex-grow-1 min-w-0">
+                <div class="text-body-2 font-weight-medium">{{ p.name }}</div>
+                <div class="text-caption text-secondary-label">{{ p.location_name ?? p.email }}</div>
+              </div>
+              <v-chip
+                v-if="p.approval_status"
+                :color="APPROVAL_COLORS[p.approval_status]"
+                :prepend-icon="APPROVAL_ICONS[p.approval_status]"
+                size="small"
+              >
+                {{ label(APPROVAL_LABELS, p.approval_status) }}
+              </v-chip>
+            </div>
+            <div v-if="p.approval_status" class="text-caption text-secondary-label mt-1">
+              Pedida por {{ p.approval_requested_by_name ?? '—' }}
+              <template v-if="p.decided_at"> · {{ formatDateTime(p.decided_at) }}</template>
+            </div>
+            <div v-if="p.decision_comment" class="text-caption mt-1 decision-comment">“{{ p.decision_comment }}”</div>
+            <v-btn
+              v-if="canWithdraw(p)"
+              size="small"
+              variant="text"
+              prepend-icon="undo-2"
+              class="mt-1 ml-n2"
+              :loading="busy === 'withdraw'"
+              :disabled="!!busy"
+              @click="withdrawRequest(p)"
+            >
+              Retirar solicitud
+            </v-btn>
+          </div>
+        </v-card>
+
         <!-- Resultado de la encuesta -->
-        <UserRatingCard data-tour="ticket-user-rating" :ticket-id="ticket.id" :status="ticket.status" @rated="loadHistory" />
+        <UserRatingCard
+          v-if="isOwner || auth.isStaff"
+          data-tour="ticket-user-rating"
+          :ticket-id="ticket.id"
+          :status="ticket.status"
+          @rated="loadHistory"
+        />
 
         <v-card v-if="ticket.survey" class="pa-5">
           <div class="font-weight-medium mb-2">Calificación del servicio</div>
@@ -335,7 +541,9 @@ watch(ticketId, load, { immediate: true })
               @click="assignTo(auth.user.id)"
             />
           </div>
-          <p class="text-caption text-secondary-label mb-4">Al asignar, el ticket pasa a En progreso.</p>
+          <p class="text-caption text-secondary-label mb-4">
+            {{ blocked ? 'Se puede asignar, pero seguirá Abierto hasta que se autorice.' : 'Al asignar, el ticket pasa a En progreso.' }}
+          </p>
 
           <label class="field-label">Prioridad</label>
           <v-select
@@ -357,13 +565,16 @@ watch(ticketId, load, { immediate: true })
                 variant="tonal"
                 :color="STATUS_COLORS[s]"
                 :loading="busy === 'status'"
-                :disabled="!!busy || !ticket.assigned_to_user_id"
+                :disabled="!!busy || !ticket.assigned_to_user_id || blocked"
                 @click="changeStatus(s)"
               >
                 {{ label(STATUS_LABELS, s) }}
               </v-btn>
             </div>
-            <p v-if="!ticket.assigned_to_user_id" class="text-caption text-secondary-label">
+            <p v-if="blocked" class="text-caption text-error">
+              Falta autorización: no se puede avanzar el ticket.
+            </p>
+            <p v-else-if="!ticket.assigned_to_user_id" class="text-caption text-secondary-label">
               Asigna el ticket para poder cambiar su estado.
             </p>
           </template>
@@ -396,7 +607,13 @@ watch(ticketId, load, { immediate: true })
           </v-btn>
         </v-card>
 
-        <TicketAttachments data-tour="ticket-attachments" :ticket-id="ticket.id" :closed="closed" @uploaded="loadHistory" />
+        <!-- El mencionado ve los adjuntos pero no sube archivos -->
+        <TicketAttachments
+          data-tour="ticket-attachments"
+          :ticket-id="ticket.id"
+          :closed="closed || isMentionOnly"
+          @uploaded="loadHistory"
+        />
 
         <!-- Historial (solo soporte/admin) -->
         <v-card v-if="auth.isStaff" class="pa-5">
@@ -414,7 +631,7 @@ watch(ticketId, load, { immediate: true })
             >
               <div class="text-body-2">
                 <span class="font-weight-medium">{{ h.user_name ?? 'Sistema' }}</span>
-                {{ historyText(h, staffById).charAt(0).toLowerCase() + historyText(h, staffById).slice(1) }}
+                {{ historyText(h, usersById).charAt(0).toLowerCase() + historyText(h, usersById).slice(1) }}
               </div>
               <div class="text-caption text-secondary-label" :title="formatDateTime(h.created_at)">
                 {{ timeAgo(h.created_at) }}
@@ -466,6 +683,32 @@ watch(ticketId, load, { immediate: true })
     </v-card>
   </v-dialog>
 
+  <v-dialog v-model="rejectDialog" max-width="440">
+    <v-card class="pa-2">
+      <v-card-title class="pt-4 px-5 text-h6">No autorizar el ticket #{{ ticket?.id }}</v-card-title>
+      <v-card-text class="px-5">
+        <p class="text-body-2 mb-4">
+          El ticket no se cancela: quedará detenido hasta que se aclare y se vuelva a pedir la autorización,
+          o hasta que Soporte o el solicitante lo cierren.
+        </p>
+        <label class="field-label">Motivo <span class="text-error">*</span></label>
+        <v-textarea
+          v-model="decisionComment"
+          placeholder="Ej. Falta la cotización, no está en presupuesto…"
+          maxlength="2000"
+          rows="3"
+          auto-grow
+          :rules="[(v) => (v ?? '').trim().length >= 5 || 'Mínimo 5 caracteres']"
+        />
+      </v-card-text>
+      <v-card-actions class="px-5 pb-4">
+        <v-spacer />
+        <v-btn variant="text" @click="rejectDialog = false">Volver</v-btn>
+        <v-btn color="error" :disabled="decisionComment.trim().length < 5" @click="reject">No autorizar</v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+
   <v-snackbar v-model="notice.show" :color="notice.color" timeout="5000" location="bottom right">
     {{ notice.text }}
   </v-snackbar>
@@ -495,5 +738,20 @@ watch(ticketId, load, { immediate: true })
 .survey-comment {
   white-space: pre-wrap;
   font-style: italic;
+}
+.decision-card {
+  border: 1px solid rgba(var(--v-theme-primary), 0.35) !important;
+}
+.participant + .participant {
+  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.decision-comment {
+  white-space: pre-wrap;
+  font-style: italic;
+}
+.min-w-0 {
+  min-width: 0;
 }
 </style>

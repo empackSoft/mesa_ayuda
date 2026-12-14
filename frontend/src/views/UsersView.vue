@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import http, { errorMessage } from '../api/http'
-import { departmentsApi, locationsApi } from '../api/tickets'
+import { departmentsApi, locationsApi, usersApi } from '../api/tickets'
 import { useAuthStore } from '../stores/auth'
 import { formatDate, initials } from '../utils/format'
 import { LOCATION_TYPE_LABELS, ROLE_LABELS, label } from '../utils/labels'
@@ -56,6 +56,69 @@ const fields = ref({})
 const showPassword = ref(false)
 const saving = ref(false)
 const formError = ref('')
+
+// Supervisión: ve los tickets de ciertas ubicaciones, personas o departamentos sin que lo mencionen
+const NOTIFY_ITEMS = [
+  { value: 'none', title: 'Solo ver', subtitle: 'Sin avisos por correo' },
+  { value: 'summary', title: 'Resumen', subtitle: 'Avisos de tickets nuevos y de cerrados o cancelados' },
+  { value: 'all', title: 'Todo', subtitle: 'Los mismos avisos que recibe quien levanta el ticket' },
+]
+const LEVEL_ORDER = { none: 0, summary: 1, all: 2 }
+const supervision = ref({ location: [], user: [], department: [], level: 'summary' })
+const supervisionOriginal = ref('')
+const loadingSupervision = ref(false)
+const supervisionCount = computed(
+  () => supervision.value.location.length + supervision.value.user.length + supervision.value.department.length,
+)
+const supervisionLocationItems = computed(() =>
+  sortedLocations.value
+    .filter((b) => b.is_active || supervision.value.location.includes(b.id))
+    .map(toLocationItem),
+)
+const supervisionPeopleItems = computed(() =>
+  users.value
+    .filter((u) => u.id !== editing.value?.id && (u.is_active || supervision.value.user.includes(u.id)))
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+    .map((u) => ({ value: u.id, title: u.name, subtitle: locationName.value[u.location_id] || u.email })),
+)
+const supervisionDepartmentItems = computed(() =>
+  departments.value
+    .filter((d) => d.is_active || supervision.value.department.includes(d.id))
+    .map((d) => ({ value: d.id, title: d.name })),
+)
+const supervisionKey = () => JSON.stringify(supervision.value)
+
+async function loadSupervision(userId) {
+  supervision.value = { location: [], user: [], department: [], level: 'summary' }
+  supervisionOriginal.value = supervisionKey()
+  if (!userId) return
+  loadingSupervision.value = true
+  try {
+    const items = await usersApi.supervisions(userId)
+    const next = { location: [], user: [], department: [], level: 'summary' }
+    let level = null
+    for (const it of items) {
+      next[it.scope_type].push(it.scope_id)
+      if (level === null || LEVEL_ORDER[it.notify_level] > LEVEL_ORDER[level]) level = it.notify_level
+    }
+    next.level = level ?? 'summary'
+    supervision.value = next
+    supervisionOriginal.value = supervisionKey()
+  } catch (e) {
+    formError.value = errorMessage(e, 'No se pudo cargar la supervisión')
+  } finally {
+    loadingSupervision.value = false
+  }
+}
+
+async function saveSupervision(userId) {
+  if (supervisionKey() === supervisionOriginal.value) return
+  const s = supervision.value
+  const items = ['location', 'user', 'department'].flatMap((type) =>
+    s[type].map((id) => ({ scope_type: type, scope_id: id, notify_level: s.level })),
+  )
+  await usersApi.setSupervisions(userId, items)
+}
 
 const roleItems = Object.entries(ROLE_LABELS).map(([value, title]) => ({ value, title }))
 const ROLE_COLORS = { user: 'grey', support: 'info', admin: 'primary' }
@@ -124,9 +187,11 @@ function openCreate() {
   editing.value = null
   fields.value = {
     name: '', email: '', role: 'user', location_id: null, department_id: null, password: '', is_active: true,
+    can_authorize: false,
   }
   formError.value = ''
   showPassword.value = false
+  loadSupervision(null)
   dialog.value = true
 }
 
@@ -140,9 +205,11 @@ function openEdit(u) {
     department_id: u.department_id,
     password: '',
     is_active: u.is_active,
+    can_authorize: !!u.can_authorize,
   }
   formError.value = ''
   showPassword.value = false
+  loadSupervision(u.id)
   dialog.value = true
 }
 
@@ -163,11 +230,13 @@ async function save() {
       if (f.location_id !== editing.value.location_id) payload.location_id = f.location_id
       if (f.department_id !== editing.value.department_id) payload.department_id = f.department_id
       if (f.is_active !== editing.value.is_active) payload.is_active = f.is_active
+      if (f.can_authorize !== !!editing.value.can_authorize) payload.can_authorize = f.can_authorize
       if (f.password) payload.password = f.password
       if (Object.keys(payload).length) {
         const { data } = await http.put(`/users/${editing.value.id}`, payload)
         users.value = users.value.map((u) => (u.id === data.id ? data : u))
       }
+      await saveSupervision(editing.value.id)
       notify('Usuario actualizado')
     } else {
       const { data } = await http.post('/users/', {
@@ -177,8 +246,16 @@ async function save() {
         location_id: f.location_id,
         department_id: f.department_id,
         password: f.password,
+        can_authorize: f.can_authorize,
       })
       users.value.unshift(data)
+      try {
+        await saveSupervision(data.id)
+      } catch (e) {
+        notify(`Usuario creado, pero no se guardó la supervisión: ${errorMessage(e)}`, 'warning')
+        dialog.value = false
+        return
+      }
       notify(`Usuario ${data.name} creado`)
     }
     dialog.value = false
@@ -286,7 +363,16 @@ async function save() {
       </template>
 
       <template #item.role="{ item }">
-        <v-chip :color="ROLE_COLORS[item.role]">{{ label(ROLE_LABELS, item.role) }}</v-chip>
+        <div class="d-flex flex-wrap align-center ga-1">
+          <v-chip :color="ROLE_COLORS[item.role]">{{ label(ROLE_LABELS, item.role) }}</v-chip>
+          <v-icon
+            v-if="item.can_authorize"
+            v-tooltip="'Puede autorizar tickets'"
+            icon="shield-check"
+            size="18"
+            color="primary"
+          />
+        </div>
       </template>
 
       <template #item.is_active="{ item }">
@@ -312,7 +398,7 @@ async function save() {
     </v-data-table>
   </v-card>
 
-  <v-dialog v-model="dialog" max-width="520" :persistent="saving">
+  <v-dialog v-model="dialog" max-width="600" :persistent="saving" scrollable>
     <v-card class="pa-2">
       <v-card-title class="d-flex align-center pt-4 px-5">
         <span class="text-h6">{{ editing ? 'Editar usuario' : 'Nuevo usuario' }}</span>
@@ -381,6 +467,79 @@ async function save() {
             autocomplete="new-password"
             class="mb-3"
             @click:append-inner="showPassword = !showPassword"
+          />
+
+          <v-switch
+            v-model="fields.can_authorize"
+            color="primary"
+            inset
+            hide-details
+            label="Puede autorizar tickets"
+          />
+          <p class="text-caption text-secondary-label mb-3">
+            Supervisores, jefes o directores: se les puede pedir con @ que autoricen un ticket.
+            A los demás solo se les puede mencionar.
+          </p>
+
+          <v-divider class="mb-4" />
+          <div class="d-flex align-center ga-2 mb-1">
+            <v-icon icon="users" size="18" class="text-secondary-label" />
+            <span class="text-subtitle-2">Supervisión</span>
+            <v-progress-circular v-if="loadingSupervision" indeterminate size="14" width="2" />
+          </div>
+          <p class="text-caption text-secondary-label mb-3">
+            Ve los tickets de lo que elijas (también los anteriores) sin que lo mencionen.
+            Puede escribir en la conversación, pero no cambiar estados. Elige una o varias opciones.
+          </p>
+
+          <label class="field-label">Ubicaciones</label>
+          <v-autocomplete
+            v-model="supervision.location"
+            :items="supervisionLocationItems"
+            item-props
+            multiple
+            chips
+            closable-chips
+            clearable
+            placeholder="Ej. las sucursales de su región"
+            :disabled="loadingSupervision"
+            class="mb-1"
+          />
+
+          <label class="field-label">Personas</label>
+          <v-autocomplete
+            v-model="supervision.user"
+            :items="supervisionPeopleItems"
+            item-props
+            multiple
+            chips
+            closable-chips
+            clearable
+            placeholder="Ej. sus vendedores"
+            :disabled="loadingSupervision"
+            class="mb-1"
+          />
+
+          <label class="field-label">Departamentos</label>
+          <v-autocomplete
+            v-model="supervision.department"
+            :items="supervisionDepartmentItems"
+            multiple
+            chips
+            closable-chips
+            clearable
+            placeholder="Todo el departamento"
+            :disabled="loadingSupervision"
+            class="mb-1"
+          />
+
+          <label class="field-label">Avisos por correo</label>
+          <v-select
+            v-model="supervision.level"
+            :items="NOTIFY_ITEMS"
+            item-props
+            :disabled="loadingSupervision || !supervisionCount"
+            class="mb-3"
           />
 
           <v-switch

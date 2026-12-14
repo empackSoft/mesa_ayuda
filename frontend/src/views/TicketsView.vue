@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { errorMessage } from '../api/http'
 import { locationsApi, ticketsApi, usersApi } from '../api/tickets'
 import MascotPeek from '../components/MascotPeek.vue'
@@ -14,6 +14,13 @@ import {
 
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
+
+// Supervisores (rol usuario): "Mis tickets" o "De mi equipo" (ubicaciones, personas o departamentos que supervisa)
+const scope = ref(auth.supervises && route.query.scope === 'team' ? 'team' : 'mine')
+const isTeam = computed(() => scope.value === 'team')
+// Filtros de sucursal/solicitante: staff, o supervisor viendo su equipo
+const showFilters = computed(() => auth.isStaff || isTeam.value)
 
 // La paginación, búsqueda y orden se hacen en el servidor (ya son miles de tickets)
 const tickets = ref([])
@@ -35,8 +42,26 @@ const dateTo = ref('')
 const locations = ref([])
 const requesters = ref([])
 
+function toRequesterItems(list) {
+  return list.map((u) => ({
+    ...u,
+    title: u.is_active ? u.name : `${u.name} (inactivo)`,
+    subtitle: u.location_name || 'Sin sucursal',
+  }))
+}
+
 onMounted(async () => {
-  if (!auth.isStaff) return
+  if (!auth.isStaff) {
+    if (!auth.supervises) return
+    try {
+      const data = await usersApi.mySupervision()
+      locations.value = data.locations
+      requesters.value = toRequesterItems(data.requesters)
+    } catch {
+      // Sin filtros la lista sigue funcionando
+    }
+    return
+  }
   try {
     const [locs, reqs] = await Promise.all([locationsApi.list(), usersApi.requesters()])
     locations.value = locs
@@ -67,6 +92,7 @@ async function load() {
       priority: priorityFilter.value || undefined,
       q: search.value?.trim() || undefined,
       assigned_to_me: onlyMine.value || undefined,
+      scope: isTeam.value ? 'team' : undefined,
       location_id: locationFilter.value || undefined,
       created_by_user_id: requesterFilter.value || undefined,
       created_from: dateFrom.value || undefined,
@@ -95,6 +121,12 @@ function reloadFromFirstPage() {
 }
 
 watch([statusFilter, priorityFilter, onlyMine, locationFilter, requesterFilter, dateFrom, dateTo], reloadFromFirstPage)
+
+watch(scope, (value) => {
+  clearStaffFilters()
+  router.replace({ query: value === 'team' ? { scope: 'team' } : {} })
+  reloadFromFirstPage()
+})
 
 let searchTimer = null
 watch(search, () => {
@@ -151,7 +183,7 @@ const headers = computed(() => [
   { title: 'Ticket', key: 'description', sortable: false },
   { title: 'Estado', key: 'status', width: 130 },
   { title: 'Prioridad', key: 'priority', width: 120 },
-  ...(auth.isStaff
+  ...(showFilters.value
     ? [
         { title: 'Solicitante', key: 'created_by_user_name', width: 170 },
         { title: 'Sucursal', key: 'location_name', width: 170 },
@@ -179,9 +211,15 @@ function onCreated(ticket, failed) {
 <template>
   <header class="d-flex flex-wrap align-center ga-3 mb-6">
     <div>
-      <h2 class="text-h5">{{ auth.isStaff ? 'Tickets' : 'Mis tickets' }}</h2>
+      <h2 class="text-h5">{{ auth.isStaff ? 'Tickets' : isTeam ? 'De mi equipo' : 'Mis tickets' }}</h2>
       <p class="text-body-2 text-secondary-label">
-        {{ auth.isStaff ? 'Solicitudes de todos los usuarios' : 'Tus solicitudes a Soporte' }}
+        {{
+          auth.isStaff
+            ? 'Solicitudes de todos los usuarios'
+            : isTeam
+              ? 'Tickets de las ubicaciones, personas o departamentos que supervisas'
+              : 'Tus solicitudes a Soporte'
+        }}
       </p>
     </div>
     <v-spacer />
@@ -190,6 +228,11 @@ function onCreated(ticket, failed) {
   </header>
 
   <v-alert v-if="error" type="error" class="mb-4">{{ error }}</v-alert>
+
+  <v-tabs v-if="!auth.isStaff && auth.supervises" v-model="scope" color="primary" class="mb-3">
+    <v-tab value="mine" prepend-icon="ticket">Mis tickets</v-tab>
+    <v-tab value="team" prepend-icon="users">De mi equipo</v-tab>
+  </v-tabs>
 
   <v-chip-group v-model="statusFilter" mandatory selected-class="chip-selected" class="mb-3" data-tour="status-tabs">
     <v-chip v-for="tab in STATUS_TABS" :key="tab.value" :value="tab.value" variant="text" size="default">
@@ -230,7 +273,7 @@ function onCreated(ticket, failed) {
       />
     </div>
 
-    <div v-if="auth.isStaff" class="d-flex flex-wrap align-center ga-3 px-4 pb-4" data-tour="staff-filters">
+    <div v-if="showFilters" class="d-flex flex-wrap align-center ga-3 px-4 pb-4" data-tour="staff-filters">
       <v-autocomplete
         v-model="requesterFilter"
         :items="requesters"

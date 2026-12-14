@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import AppFooter from '../components/AppFooter.vue'
 import BrandLogo from '../components/BrandLogo.vue'
@@ -20,6 +20,7 @@ import { isTourEnabled, startTour, takeLoginPending } from '../utils/tour'
 const auth = useAuthStore()
 const feedback = useFeedbackStore()
 const router = useRouter()
+const route = useRoute()
 
 const showPassword = ref(false)
 const passwordChanged = ref(false)
@@ -51,12 +52,22 @@ watch([drawer, isRail], () => mascotPlays.value++)
 const MENU = [
   { title: 'Inicio', icon: 'house', to: { name: 'home' } },
   { title: 'Tickets', icon: 'ticket', to: { name: 'tickets' } },
+  // Quien no autoriza tickets solo ve sus menciones (el título cambia en `menu`)
+  { title: 'Autorizaciones', icon: 'shield-check', to: { name: 'authorizations' } },
   { title: 'Dashboard', icon: 'chart-column', to: { name: 'dashboard' }, roles: ['support', 'admin'] },
   { title: 'Catálogos', icon: 'shapes', to: { name: 'catalogs' }, roles: ['admin'] },
   { title: 'Usuarios', icon: 'users', to: { name: 'users' }, roles: ['admin'] },
 ]
 
-const menu = computed(() => MENU.filter((item) => !item.roles || item.roles.includes(auth.role)))
+const pageTitle = computed(() =>
+  route.name === 'authorizations' && !auth.canAuthorize ? 'Menciones' : (route.meta.title ?? 'Inicio'),
+)
+
+const menu = computed(() =>
+  MENU.filter((item) => !item.roles || item.roles.includes(auth.role)).map((item) =>
+    item.to.name === 'authorizations' && !auth.canAuthorize ? { ...item, title: 'Menciones', icon: 'at-sign' } : item,
+  ),
+)
 
 const initials = computed(() =>
   (auth.user?.name ?? '')
@@ -145,7 +156,7 @@ function logout() {
 
   <v-app-bar flat height="60" class="app-glass topbar">
     <v-app-bar-nav-icon icon="menu" @click="toggleMenu" />
-    <v-app-bar-title class="topbar-title d-none d-sm-flex">{{ $route.meta.title ?? 'Inicio' }}</v-app-bar-title>
+    <v-app-bar-title class="topbar-title d-none d-sm-flex">{{ pageTitle }}</v-app-bar-title>
     <v-spacer class="d-sm-none" />
 
     <RouterLink :to="{ name: 'home' }" class="topbar-logo" aria-label="Inicio">

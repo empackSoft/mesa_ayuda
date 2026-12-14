@@ -10,6 +10,7 @@ import { LOCATION_TYPE_ICONS, LOCATION_TYPE_LABELS, LOCATION_TYPE_PLURALS } from
 const incidencias = ref([])
 const subincidencias = ref([])
 const locations = ref([])
+const locationSupervisors = ref({}) // { [location_id]: [nombres] }
 const departments = ref([])
 const newDepartment = ref('')
 const departmentSearch = ref('')
@@ -49,6 +50,7 @@ async function load() {
       http.get('/notify-groups/').then((r) => r.data),
       http.get('/departments/').then((r) => r.data),
     ])
+    locationSupervisors.value = await http.get('/locations/supervisors').then((r) => r.data).catch(() => ({}))
     departments.value = departmentList
     incidencias.value = inc
     subincidencias.value = subs
@@ -592,6 +594,13 @@ async function saveEdit() {
             <v-icon :icon="LOCATION_TYPE_ICONS[b.type]" size="16" class="text-secondary-label" />
             <span class="location-name" :class="{ 'text-secondary-label': !b.is_active }">
               {{ b.name }}<span v-if="!b.is_active" class="text-caption"> · inactiva</span>
+              <span
+                v-if="locationSupervisors[b.id]?.length"
+                class="d-block text-caption text-secondary-label"
+                :title="'Supervisa: ' + locationSupervisors[b.id].join(', ')"
+              >
+                Supervisa: {{ locationSupervisors[b.id].join(', ') }}
+              </span>
             </span>
             <v-menu location="bottom end">
               <template #activator="{ props }">

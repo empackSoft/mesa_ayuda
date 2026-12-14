@@ -34,6 +34,10 @@ export const useAuthStore = defineStore('auth', {
     role: (state) => state.user?.role ?? null,
     isStaff: (state) => ['support', 'admin'].includes(state.user?.role),
     isAdmin: (state) => state.user?.role === 'admin',
+    // Se le puede pedir que autorice tickets (lo activa un admin en Usuarios)
+    canAuthorize: (state) => Boolean(state.user?.can_authorize),
+    // Supervisa ubicaciones, personas o departamentos (pestaña "De mi equipo")
+    supervises: (state) => Boolean(state.user?.supervises),
   },
 
   actions: {
@@ -44,6 +48,8 @@ export const useAuthStore = defineStore('auth', {
         name: data.name,
         email: data.email,
         role: data.role,
+        can_authorize: data.can_authorize,
+        supervises: data.supervises,
       }
       this.verified = true
       storeUser(this.user)

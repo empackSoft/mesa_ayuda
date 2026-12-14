@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 
 from sqlalchemy import or_, case, func
-from sqlalchemy.orm import Session, aliased, joinedload
+from sqlalchemy.orm import Session, aliased, joinedload, selectinload
 from fastapi import UploadFile,HTTPException
 from sqlalchemy.exc import IntegrityError
 
@@ -10,6 +10,7 @@ from models.ticket import Ticket
 from models.incidencia import Incidencia
 from models.subincidencia import Subincidencia
 from models.location import Location
+from services.supervisionService import ticket_condition as supervision_condition
 from services.ticketHistoryService import create_history
 from services import incidenciaService
 import os
@@ -17,6 +18,11 @@ import shutil
 import uuid
 from models.ticketAttachment import TicketAttachment
 from services.ticketNotifyService import notify_ticket, STATUS_LABELS, CLOSING_POLICY
+from services.ticketParticipantService import (
+    authorization_state, blocking_participants, ensure_can_advance, ensure_ticket_view,
+    participant_response
+)
+from models.ticketParticipant import TicketParticipant
 
 from schemas.ticket import (
     TicketCreate,
@@ -196,7 +202,10 @@ def build_ticket_response(ticket: Ticket):
             "comment": ticket.survey.comment,
             "is_auto": ticket.survey.is_auto,
             "created_at": ticket.survey.created_at
-        } if ticket.survey else None
+        } if ticket.survey else None,
+        # Mencionados con @ y autorizaciones
+        "participants": [participant_response(p) for p in ticket.participants],
+        "authorization_state": authorization_state(ticket)
     }
 
 def assign_ticket(
@@ -239,8 +248,10 @@ def assign_ticket(
     old_user = ticket.assigned_to_user_id
 
     ticket.assigned_to_user_id = assigned_user.id
-    ticket.status = "in_progress"
-    ticket.resolved_at = None
+    # Mientras falte una autorización se asigna, pero no empieza a trabajarse
+    if not blocking_participants(ticket):
+        ticket.status = "in_progress"
+        ticket.resolved_at = None
 
     db.commit()
     db.refresh(ticket)
@@ -438,7 +449,8 @@ def get_tickets(
         page_size: int = 25,
         sort_by: str = "id",
         sort_desc: bool = True,
-        current_user=None
+        current_user=None,
+        scope: str = "mine"
 ):
     """
     Lista paginada. `status` acepta un estado, "active" (sin cerrar ni cancelar) o "all".
@@ -456,7 +468,14 @@ def get_tickets(
         .outerjoin(Location, Location.id == Ticket.location_id)
     )
 
-    if current_user and current_user.role == "user":
+    # scope="team": un usuario que supervisa ve los tickets de su alcance (sin los suyos)
+    team = bool(current_user and current_user.role == "user" and scope == "team")
+    if team:
+        condition = supervision_condition(db, current_user.id)
+        if condition is None:
+            raise HTTPException(status_code=403, detail="No tienes ubicaciones, personas ni departamentos supervisados")
+        query = query.filter(condition, Ticket.created_by_user_id != current_user.id)
+    elif current_user and current_user.role == "user":
         query = query.filter(Ticket.created_by_user_id == current_user.id)
 
     if priority:
@@ -481,11 +500,12 @@ def get_tickets(
     if created_to:
         query = query.filter(Ticket.created_at < _local_day_start_utc(created_to + timedelta(days=1)))
 
-    # Sucursal y solicitante: solo staff (un usuario ya ve únicamente sus tickets)
-    if location_id and current_user and current_user.role != "user":
+    # Sucursal y solicitante: staff, o un supervisor dentro de su equipo
+    can_filter = bool(current_user and (current_user.role != "user" or team))
+    if location_id and can_filter:
         query = query.filter(Ticket.location_id == location_id)
 
-    if created_by_user_id and current_user and current_user.role != "user":
+    if created_by_user_id and can_filter:
         query = query.filter(Ticket.created_by_user_id == created_by_user_id)
 
     if assigned_to_me and current_user:
@@ -551,7 +571,9 @@ def get_tickets(
             joinedload(Ticket.created_by),
             joinedload(Ticket.assigned_to),
             joinedload(Ticket.location),
-            joinedload(Ticket.survey)
+            joinedload(Ticket.survey),
+            selectinload(Ticket.participants).joinedload(TicketParticipant.user),
+            selectinload(Ticket.participants).joinedload(TicketParticipant.requested_by)
         )
         .order_by(order, Ticket.id.desc())
         .offset((page - 1) * page_size)
@@ -580,7 +602,7 @@ def get_ticket_by_id(
         ticket_id
     )
 
-    ensure_ticket_access(ticket, current_user)
+    ensure_ticket_view(ticket, current_user)
 
     return build_ticket_response(ticket)
 
@@ -801,6 +823,9 @@ def change_ticket_status(
     if new_status == "closed":
         return close_ticket(db, ticket_id, current_user)
 
+    # Avanzar requiere que nadie tenga la autorización pendiente o rechazada
+    ensure_can_advance(ticket)
+
     old_status = ticket.status
     ticket.status = new_status
     # Al resolverse empiezan a correr las 24 h para que el usuario confirme
@@ -923,7 +948,7 @@ def list_attachments(
         ticket_id
     )
 
-    ensure_ticket_access(ticket, current_user)
+    ensure_ticket_view(ticket, current_user)
 
     return (
         db.query(TicketAttachment)
@@ -944,7 +969,7 @@ def get_attachment(
         ticket_id
     )
 
-    ensure_ticket_access(ticket, current_user)
+    ensure_ticket_view(ticket, current_user)
 
     attachment = (
         db.query(TicketAttachment)

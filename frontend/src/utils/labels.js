@@ -90,6 +90,31 @@ export const LOCATION_TYPE_ICONS = {
   franchise: 'handshake',
 }
 
+// Autorización que se pide con @ a un supervisor o jefe (APPROVAL_LABELS en ticketParticipantService.py)
+export const APPROVAL_LABELS = {
+  pending: 'Pendiente',
+  approved: 'Autorizado',
+  rejected: 'No autorizado',
+  forwarded: 'Turnado',
+  withdrawn: 'Solicitud retirada',
+}
+
+export const APPROVAL_COLORS = {
+  pending: 'warning',
+  approved: 'success',
+  rejected: 'error',
+  forwarded: 'grey',
+  withdrawn: 'grey',
+}
+
+export const APPROVAL_ICONS = {
+  pending: 'clock',
+  approved: 'circle-check',
+  rejected: 'circle-x',
+  forwarded: 'forward',
+  withdrawn: 'undo-2',
+}
+
 export const label = (map, value) => map[value] ?? value
 
 // Mismas transiciones que VALID_TRANSITIONS en services/ticketService.py
@@ -102,14 +127,16 @@ export const STATUS_TRANSITIONS = {
   cancelled: [],
 }
 
-// Texto de cada evento del historial (action, old_value, new_value crudos del backend)
-export function historyText(item, staffById = {}) {
+// Texto de cada evento del historial (action, old_value, new_value crudos del backend).
+// usersById: nombres de soporte y de los mencionados, por id (como texto)
+export function historyText(item, usersById = {}) {
   const { action, old_value: oldValue, new_value: newValue } = item
+  const who = (id) => usersById[id] ?? `usuario #${id}`
   switch (action) {
     case 'CREATE':
       return 'Creó el ticket'
     case 'ASSIGN':
-      return `Asignó el ticket a ${staffById[newValue] ?? `usuario #${newValue}`}`
+      return `Asignó el ticket a ${who(newValue)}`
     case 'STATUS':
     case 'UPDATE_STATUS':
       return `Cambió el estado de ${label(STATUS_LABELS, oldValue)} a ${label(STATUS_LABELS, newValue)}`
@@ -140,6 +167,18 @@ export function historyText(item, staffById = {}) {
       return 'Adjuntó un archivo'
     case 'COMMENT':
       return newValue === 'Comentario interno' ? 'Agregó una nota interna' : 'Agregó un comentario'
+    case 'MENTION':
+      return `Mencionó a ${who(newValue)}`
+    case 'AUTH_REQUEST':
+      return `Pidió la autorización de ${who(newValue)}`
+    case 'AUTH_FORWARD':
+      return `Turnó su autorización a ${String(newValue ?? '').split(',').map(who).join(', ')}`
+    case 'AUTH_APPROVED':
+      return newValue ? `Autorizó el ticket: ${newValue}` : 'Autorizó el ticket'
+    case 'AUTH_REJECTED':
+      return `No autorizó el ticket: ${newValue}`
+    case 'AUTH_WITHDRAW':
+      return `Retiró la solicitud de autorización a ${who(newValue)}`
     default:
       return action
   }

@@ -13,6 +13,8 @@ class LoginResponse(BaseModel):
     name: str
     email: str
     role: str
+    can_authorize: bool = False
+    supervises: bool = False
 
 
 class ChangePasswordRequest(BaseModel):

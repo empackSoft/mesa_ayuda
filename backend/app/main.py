@@ -19,6 +19,7 @@ from routers.locationRouter import router as location_router
 from models.notifyGroup import NotifyGroup
 from routers.notifyGroupRouter import router as notify_group_router
 from models.ticketSurvey import TicketSurvey
+from models.userSupervision import UserSupervision
 from models.notification import Notification
 from models.department import Department
 from models.ticketUserRating import TicketUserRating
@@ -92,6 +93,10 @@ with engine.begin() as connection:
         "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS kind VARCHAR(30) NOT NULL DEFAULT 'ticket_update'"
     ))
     connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMP"))
+    # Quién puede autorizar tickets (menciones con @)
+    connection.execute(text(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS can_authorize BOOLEAN NOT NULL DEFAULT FALSE"
+    ))
     connection.execute(text(
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS department_id INTEGER REFERENCES departments(id)"
     ))

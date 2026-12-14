@@ -104,7 +104,6 @@ function textareaEl() {
 
 // Busca si el cursor está justo después de "@algo" para abrir el buscador
 function detectMention() {
-  if (internal.value) return closeMention()
   const el = textareaEl()
   if (!el) return
   const before = body.value.slice(0, el.selectionStart)
@@ -131,7 +130,9 @@ function scheduleSearch() {
       if (seq !== searchSeq) return // ya hay una búsqueda más nueva
       // Ni yo ni quien levantó el ticket (ya recibe todo) se pueden mencionar
       results.value = found.filter(
-        (u) => u.id !== auth.user?.id && u.id !== props.ticket.created_by_user_id,
+        (u) =>
+          u.id !== auth.user?.id &&
+          (internal.value ? isStaffRole(u) : u.id !== props.ticket.created_by_user_id),
       )
     } catch {
       results.value = []
@@ -185,11 +186,13 @@ function onKeydown(event) {
 }
 
 // Solo cuentan las menciones que siguen escritas en el mensaje
+// En notas internas solo se menciona a Soporte/Admin (solo les avisa; no pide autorización)
+const isStaffRole = (u) => ['support', 'admin'].includes(u.role)
 const activeMentions = computed(() =>
-  internal.value ? [] : mentions.value.filter((m) => body.value.includes(`@${m.name}`)),
+  mentions.value.filter((m) => body.value.includes(`@${m.name}`) && (!internal.value || isStaffRole(m))),
 )
 // La autorización solo se pide a quien tiene "Puede autorizar tickets"; a los demás solo se les menciona
-const approvers = computed(() => activeMentions.value.filter((m) => m.can_authorize))
+const approvers = computed(() => (internal.value ? [] : activeMentions.value.filter((m) => m.can_authorize)))
 const mentionOnly = computed(() => activeMentions.value.filter((m) => !m.can_authorize))
 const asking = computed(() => requestAuth.value && approvers.value.length > 0)
 
@@ -235,8 +238,10 @@ function mentionSubtitle(u) {
   return [u.location_name, u.email].filter(Boolean).join(' · ')
 }
 
+// Al cambiar entre mensaje y nota interna se cierra el buscador (cambia a quién se puede mencionar)
 watch(internal, (value) => {
-  if (value) closeMention()
+  closeMention()
+  if (value) requestAuth.value = false
 })
 
 watch(() => props.ticket.id, load, { immediate: true })
@@ -299,7 +304,7 @@ defineExpose({ load })
         <v-textarea
           ref="composer"
           v-model="body"
-          :placeholder="internal ? 'Nota visible solo para Soporte…' : 'Escribe una respuesta… Usa @ para mencionar a alguien'"
+          :placeholder="internal ? 'Nota visible solo para Soporte… Usa @ para avisar a alguien de Soporte' : 'Escribe una respuesta… Usa @ para mencionar a alguien'"
           rows="3"
           auto-grow
           max-rows="12"
@@ -356,7 +361,7 @@ defineExpose({ load })
       <div v-if="activeMentions.length" class="mention-panel mt-3">
         <div class="d-flex flex-wrap align-center ga-2">
           <v-icon icon="at-sign" size="16" class="text-secondary-label" />
-          <span class="text-body-2 text-secondary-label">Mencionas a:</span>
+          <span class="text-body-2 text-secondary-label">{{ internal ? 'Avisas a:' : 'Mencionas a:' }}</span>
           <v-chip
             v-for="m in activeMentions"
             :key="m.id"

@@ -6,7 +6,7 @@ from models.ticketComment import TicketComment
 from services.ticketHistoryService import create_history
 from schemas.ticketComment import TicketCommentCreate
 from services.ticketNotifyService import notify_ticket
-from services.ticketParticipantService import add_mentions, has_guest_access
+from services.ticketParticipantService import add_mentions, has_guest_access, notify_internal_mentions
 
 def find_ticket_or_404(db: Session, ticket_id: int):
     ticket = (
@@ -87,6 +87,24 @@ def build_conversation_excerpt(db: Session, ticket: Ticket, new_comment: TicketC
     }
 
 
+def _validate_internal_mentions(db: Session, actor, user_ids: list) -> list:
+    """Valida las menciones de una nota interna antes de guardarla (solo Soporte/Admin)."""
+    from models.user import User
+    ids = list(dict.fromkeys(user_ids))
+    if actor.id in ids:
+        raise HTTPException(status_code=400, detail="No puedes mencionarte a ti mismo")
+    users = db.query(User).filter(User.id.in_(ids), User.is_active == True).all()  # noqa: E712
+    if len(users) != len(ids):
+        raise HTTPException(status_code=400, detail="Alguna de las personas mencionadas no existe o está inactiva")
+    not_staff = [u.name for u in users if u.role not in ("support", "admin")]
+    if not_staff:
+        raise HTTPException(
+            status_code=400,
+            detail="En una nota interna solo puedes mencionar a Soporte o Admin: " + ", ".join(not_staff)
+        )
+    return users
+
+
 def create_comment(
         db: Session,
         ticket_id: int,
@@ -121,10 +139,10 @@ def create_comment(
             )
 
     mention_ids = comment_data.mention_user_ids or []
-    if (mention_ids or comment_data.request_authorization) and is_internal:
+    if comment_data.request_authorization and is_internal:
         raise HTTPException(
             status_code=400,
-            detail="Las menciones solo van en mensajes públicos, no en notas internas"
+            detail="La autorización se pide en un mensaje público, no en una nota interna"
         )
     if comment_data.request_authorization and not mention_ids:
         raise HTTPException(
@@ -132,10 +150,17 @@ def create_comment(
             detail="Menciona con @ a quien debe autorizar"
         )
 
-    # Primero las menciones: si alguna no es válida, no se guarda el comentario
-    mentioned = add_mentions(
-        db, ticket, current_user, mention_ids, comment_data.request_authorization, comment_data.body
-    )
+    # Primero las menciones: si alguna no es válida, no se guarda el comentario.
+    # En notas internas solo se menciona a Soporte/Admin y se les avisa aparte (al guardar).
+    internal_mentioned = []
+    if is_internal:
+        mentioned = []
+        if mention_ids:
+            internal_mentioned = _validate_internal_mentions(db, current_user, mention_ids)
+    else:
+        mentioned = add_mentions(
+            db, ticket, current_user, mention_ids, comment_data.request_authorization, comment_data.body
+        )
 
     new_comment = TicketComment(
         ticket_id=ticket.id,
@@ -147,6 +172,9 @@ def create_comment(
     db.add(new_comment)
     db.commit()
     db.refresh(new_comment)
+
+    if internal_mentioned:
+        notify_internal_mentions(db, ticket, current_user, [u.id for u in internal_mentioned], comment_data.body)
 
     create_history(
         db=db,
@@ -171,7 +199,8 @@ def create_comment(
         actor=current_user,
         conversation=build_conversation_excerpt(db, ticket, new_comment),
         # Los mencionados en este mensaje ya recibieron su propio aviso
-        skip_participant_ids=[p.user_id for p in mentioned]
+        skip_participant_ids=[p.user_id for p in mentioned],
+        skip_emails=[u.email for u in internal_mentioned]
     )
 
     return new_comment

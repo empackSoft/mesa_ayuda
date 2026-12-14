@@ -59,7 +59,8 @@ def notify_ticket(
         footer: str = None,
         kind: str = "ticket_update",
         conversation: dict = None,
-        skip_participant_ids=()
+        skip_participant_ids=(),
+        skip_emails=()
 ):
     """
     conversation: en los avisos de comentario, el mensaje anterior y el nuevo
@@ -78,6 +79,11 @@ def notify_ticket(
             else "update"
         )
         cc = cc + supervisor_emails(db, ticket, event)
+
+    # Quien ya recibió su propio aviso de este evento (ej. mencionado en nota interna)
+    if skip_emails:
+        skip = {e.lower() for e in skip_emails if e}
+        cc = [e for e in cc if e and e.lower() not in skip]
 
     # Ticket nuevo: va el detalle completo. Avisos sobre uno existente: solo lo que pasó.
     is_new = kind == "new_ticket"

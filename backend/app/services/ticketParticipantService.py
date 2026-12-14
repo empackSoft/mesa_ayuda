@@ -156,6 +156,41 @@ def _notify_users(db: Session, ticket: Ticket, users: list, subject: str, messag
     )
 
 
+def notify_internal_mentions(db: Session, ticket: Ticket, actor, user_ids: list, comment_body: str) -> list:
+    """
+    Menciones en una nota interna: solo entre Soporte y Admin (ya ven todo el ticket).
+    No los agrega como participantes ni pide autorización; solo les avisa (correo + campanita).
+    """
+    ids = list(dict.fromkeys(user_ids))
+    if not ids:
+        return []
+    if len(ids) > MAX_MENTIONS:
+        raise HTTPException(status_code=400, detail=f"Máximo {MAX_MENTIONS} personas por mensaje")
+    if actor.id in ids:
+        raise HTTPException(status_code=400, detail="No puedes mencionarte a ti mismo")
+    users = db.query(User).filter(User.id.in_(ids), User.is_active == True).all()  # noqa: E712
+    if len(users) != len(ids):
+        raise HTTPException(status_code=400, detail="Alguna de las personas mencionadas no existe o está inactiva")
+    not_staff = [u.name for u in users if u.role not in STAFF_ROLES]
+    if not_staff:
+        raise HTTPException(
+            status_code=400,
+            detail="En una nota interna solo puedes mencionar a Soporte o Admin: " + ", ".join(not_staff)
+        )
+
+    excerpt = comment_body.strip()
+    if len(excerpt) > 500:
+        excerpt = excerpt[:500] + "…"
+    _notify_users(
+        db, ticket, users, f"{actor.name} te mencionó en una nota interna",
+        f"{actor.name} te mencionó en una nota interna del ticket #{ticket.id}.\n\nNota: {excerpt}",
+        actor
+    )
+    print(f"[MENCIONES] Ticket #{ticket.id}: {actor.name} mencionó en nota interna a "
+          f"{', '.join(u.name for u in users)}")
+    return users
+
+
 def _status_label(status: str) -> str:
     # Import local: ticketNotifyService importa modelos que a su vez cargan este módulo
     from services.ticketNotifyService import STATUS_LABELS

@@ -76,6 +76,7 @@ try:
     outsider = mk("Ajeno", "user")
     colega = mk("Colega", "user")  # usuario normal: se le menciona, no autoriza
     support = mk("Soporte", "support")
+    support2 = mk("Soporte2", "support")
 
     # 1. Crear ticket
     r = call("POST", "/tickets/", creator, json={
@@ -103,7 +104,7 @@ try:
     check("ajeno no puede comentar ni mencionar", r.status_code == 403, r.text)
     r = call("POST", f"/tickets/{ticket_id}/comments", support, json={
         "body": "nota", "is_internal": True, "mention_user_ids": [supervisor.id]})
-    check("no se menciona en notas internas", r.status_code == 400, r.text)
+    check("en nota interna no se menciona a un usuario normal", r.status_code == 400, r.text)
     r = call("POST", f"/tickets/{ticket_id}/comments", creator, json={
         "body": "autoriza tú", "mention_user_ids": [colega.id], "request_authorization": True})
     check("no se pide autorización a quien no tiene permiso", r.status_code == 400, r.text)
@@ -147,6 +148,23 @@ try:
     check("mencionado no ve calificación del usuario",
           call("GET", f"/tickets/{ticket_id}/user-rating", supervisor).status_code == 403)
     check("mencionado ve adjuntos", call("GET", f"/tickets/{ticket_id}/attachments", supervisor).status_code == 200)
+
+    # 7b. Menciones en notas internas: solo entre Soporte/Admin, solo avisan
+    r = call("POST", f"/tickets/{ticket_id}/comments", support, json={
+        "body": f"@{support2.name} revisa esta nota", "is_internal": True,
+        "mention_user_ids": [support2.id], "request_authorization": True})
+    check("nota interna no pide autorización", r.status_code == 400, r.text)
+    r = call("POST", f"/tickets/{ticket_id}/comments", support, json={
+        "body": f"@{support2.name} revisa esta nota interna", "is_internal": True,
+        "mention_user_ids": [support2.id]})
+    check("soporte menciona a otro de soporte en nota interna", r.status_code == 201, r.text)
+    n = db.execute(text("SELECT count(*) FROM notifications WHERE user_id = :u AND ticket_id = :t"),
+                   {"u": support2.id, "t": ticket_id}).scalar()
+    check("el de soporte mencionado recibe aviso en la campanita", n > 0, n)
+    parts = [p["user_id"] for p in call("GET", f"/tickets/{ticket_id}", support).json()["participants"]]
+    check("mención interna no lo agrega como participante", support2.id not in parts, parts)
+    bodies = [c["body"] for c in call("GET", f"/tickets/{ticket_id}/comments", creator).json()]
+    check("el solicitante no ve la nota interna con mención", "revisa esta nota interna" not in " ".join(bodies))
 
     # 8. Notas internas no las ve el mencionado
     call("POST", f"/tickets/{ticket_id}/comments", support, json={"body": "nota secreta", "is_internal": True})

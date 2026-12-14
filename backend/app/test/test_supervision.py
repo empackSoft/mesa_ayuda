@@ -174,13 +174,13 @@ try:
     check("se le pide autorización al supervisor sugerido", r.status_code == 201, r.text)
 
     # 7. Avisos por nivel
-    ticket = db.query(Ticket).get(t_suc)
+    ticket = db.get(Ticket, t_suc)
     check("nivel resumen: recibe aviso de ticket nuevo", sup_region.email in supervisor_emails(db, ticket, "new"))
     check("nivel resumen: no recibe cada comentario", sup_region.email not in supervisor_emails(db, ticket, "update"))
     check("nivel resumen: recibe el cierre", sup_region.email in supervisor_emails(db, ticket, "final"))
-    t2 = db.query(Ticket).get(t_vend)
+    t2 = db.get(Ticket, t_vend)
     check("nivel todo: recibe cada comentario", jefe.email in supervisor_emails(db, t2, "update"))
-    t3 = db.query(Ticket).get(t_dep)
+    t3 = db.get(Ticket, t_dep)
     check("nivel solo ver: sin correos", jefe.email not in supervisor_emails(db, t3, "new"))
 
     # 8. Catálogo de ubicaciones y quitar la supervisión

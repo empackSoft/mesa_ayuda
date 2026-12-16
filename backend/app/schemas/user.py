@@ -40,6 +40,25 @@ class UserResponse(BaseModel):
         from_attributes = True
 
 
+# Carga masiva desde Excel: una fila del archivo y sus errores (nunca lleva la contraseña)
+class UserImportItem(BaseModel):
+    row: int
+    name: str
+    email: str
+    role: Optional[str] = None
+    location_name: Optional[str] = None
+    department_name: Optional[str] = None
+    can_authorize: bool = False
+    errors: list[str]
+
+
+class UserImportResponse(BaseModel):
+    total: int
+    error_count: int
+    created: int
+    items: list[UserImportItem]
+
+
 class UserMentionResponse(BaseModel):
     """Lo mínimo para el buscador de @menciones (cualquier usuario lo ve)."""
     id: int

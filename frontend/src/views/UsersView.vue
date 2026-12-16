@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import http, { errorMessage } from '../api/http'
 import { departmentsApi, locationsApi, usersApi } from '../api/tickets'
+import BulkImportDialog from '../components/BulkImportDialog.vue'
 import { useAuthStore } from '../stores/auth'
 import { formatDate, initials } from '../utils/format'
 import { LOCATION_TYPE_LABELS, ROLE_LABELS, label } from '../utils/labels'
@@ -51,6 +52,7 @@ const locationFilter = ref(null)
 const showInactive = ref(false)
 
 const dialog = ref(false)
+const bulkDialog = ref(false) // carga masiva desde Excel
 const form = ref(null)
 const editing = ref(null) // usuario que se edita; null = alta
 const fields = ref({})
@@ -202,6 +204,16 @@ function isSelf(u) {
   return u.id === auth.user?.id
 }
 
+function openBulk() {
+  stopTour()
+  bulkDialog.value = true
+}
+
+function onBulkCreated(count) {
+  notify(count === 1 ? '1 usuario creado' : `${count} usuarios creados`)
+  load()
+}
+
 function openCreate() {
   stopTour()
   editing.value = null
@@ -296,6 +308,9 @@ async function save() {
     </div>
     <v-spacer />
     <v-btn icon="refresh-cw" variant="text" :loading="loading" title="Actualizar" @click="load" />
+    <v-btn variant="tonal" color="primary" prepend-icon="file-spreadsheet" data-tour="bulk-users" @click="openBulk">
+      Carga masiva
+    </v-btn>
     <v-btn color="primary" prepend-icon="user-plus" data-tour="new-user" @click="openCreate">Nuevo usuario</v-btn>
   </header>
 
@@ -619,6 +634,8 @@ async function save() {
       </v-card-actions>
     </v-card>
   </v-dialog>
+
+  <BulkImportDialog v-model="bulkDialog" kind="users" @created="onBulkCreated" />
 
   <v-snackbar v-model="notice.show" :color="notice.color" timeout="4000" location="bottom right">
     {{ notice.text }}

@@ -10,6 +10,9 @@ const props = defineProps({
   // Escuchar Ctrl+V en toda la página (solo una zona activa a la vez)
   paste: { type: Boolean, default: true },
   compact: { type: Boolean, default: false },
+  multiple: { type: Boolean, default: true },
+  extensions: { type: Array, default: () => ALLOWED_EXTENSIONS },
+  maxSize: { type: Number, default: MAX_FILE_SIZE },
 })
 
 const emit = defineEmits(['files'])
@@ -37,12 +40,12 @@ function accept(fileList, pasted = false) {
   const problems = []
   for (let file of fileList) {
     if (pasted) file = nameForPasted(file)
-    if (!ALLOWED_EXTENSIONS.includes(extensionOf(file.name))) {
+    if (!props.extensions.includes(extensionOf(file.name))) {
       problems.push(`${file.name}: tipo de archivo no permitido`)
     } else if (file.size === 0) {
       problems.push(`${file.name}: el archivo está vacío`)
-    } else if (file.size > MAX_FILE_SIZE) {
-      problems.push(`${file.name}: pesa ${formatBytes(file.size)} (máximo ${formatBytes(MAX_FILE_SIZE)})`)
+    } else if (file.size > props.maxSize) {
+      problems.push(`${file.name}: pesa ${formatBytes(file.size)} (máximo ${formatBytes(props.maxSize)})`)
     } else {
       valid.push(file)
     }
@@ -102,8 +105,8 @@ onBeforeUnmount(() => document.removeEventListener('paste', onPaste))
     >
       <v-icon icon="upload" size="20" class="mb-1" />
       <div class="text-body-2">
-        <span class="text-primary font-weight-medium">Elige archivos</span>
-        o arrástralos aquí
+        <span class="text-primary font-weight-medium">{{ multiple ? 'Elige archivos' : 'Elige un archivo' }}</span>
+        {{ multiple ? 'o arrástralos aquí' : 'o arrástralo aquí' }}
       </div>
       <div v-if="!compact" class="text-caption text-secondary-label mt-1">
         <v-icon icon="clipboard-paste" size="12" /> También puedes pegar una captura con Ctrl+V ·
@@ -112,9 +115,9 @@ onBeforeUnmount(() => document.removeEventListener('paste', onPaste))
       <input
         ref="input"
         type="file"
-        multiple
+        :multiple="multiple"
         hidden
-        :accept="ALLOWED_EXTENSIONS.join(',')"
+        :accept="extensions.join(',')"
         @change="onPick"
       >
     </div>

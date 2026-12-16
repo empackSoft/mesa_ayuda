@@ -1,6 +1,6 @@
 from typing import Optional
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, File, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from dependencies.database import get_db
@@ -17,6 +17,7 @@ from schemas.user import (
     UserCreate,
     UserUpdate,
     UserResponse,
+    UserImportResponse,
     StaffResponse,
     RequesterResponse,
     UserMentionResponse,
@@ -32,6 +33,8 @@ from services.supervisionService import (
     supervision_filters
 )
 from services.ticketParticipantService import can_mention
+from services.excelImport import MAX_FILE_BYTES, XLSX_MEDIA_TYPE
+from services.userImportService import build_template, import_users
 from services.userService import (
     create_user,
     get_users,
@@ -75,6 +78,31 @@ def list_users(
         current_user: User = Depends(require_admin)
 ):
     return get_users(db)
+
+
+# Carga masiva: plantilla de Excel con los catálogos activos
+@router.get("/import/template")
+def download_import_template(
+        db: Session = Depends(get_db),
+        current_user: User = Depends(require_admin)
+):
+    return Response(
+        content=build_template(db),
+        media_type=XLSX_MEDIA_TYPE,
+        headers={"Content-Disposition": 'attachment; filename="plantilla_usuarios.xlsx"'}
+    )
+
+
+# dry_run=true (por defecto) solo revisa el archivo; con false crea los usuarios si no hay errores
+@router.post("/import", response_model=UserImportResponse)
+def import_users_from_excel(
+        file: UploadFile = File(...),
+        dry_run: bool = True,
+        db: Session = Depends(get_db),
+        current_user: User = Depends(require_admin)
+):
+    # Se lee un byte de más para detectar archivos que pasan del límite sin cargarlos completos
+    return import_users(db, file.file.read(MAX_FILE_BYTES + 1), dry_run)
 
 
 # Buscador del @ en la conversación de un ticket (cualquier usuario con sesión)

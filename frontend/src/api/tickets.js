@@ -112,3 +112,16 @@ export const departmentsApi = {
   create: (payload) => http.post('/departments/', payload).then((r) => r.data),
   update: (id, payload) => http.put(`/departments/${id}`, payload).then((r) => r.data),
 }
+
+// Carga masiva desde Excel. kind: 'users' | 'departments' | 'locations'
+export const importApi = {
+  template: (kind) => http.get(`/${kind}/import/template`, { responseType: 'blob' }).then((r) => r.data),
+  // dryRun solo revisa el archivo; sin él, crea los registros si no hay errores
+  upload: (kind, file, dryRun) => {
+    const data = new FormData()
+    data.append('file', file)
+    return http
+      .post(`/${kind}/import`, data, { params: { dry_run: dryRun }, timeout: 120000 })
+      .then((r) => r.data)
+  },
+}

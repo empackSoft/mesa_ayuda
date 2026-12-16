@@ -48,7 +48,7 @@ case "$cmd" in
     ;;
   test)
     docker compose exec -T backend pip install -q httpx2 >/dev/null 2>&1
-    for t in menciones supervision; do
+    for t in menciones supervision carga_usuarios carga_catalogos; do
       echo -n "$t: "
       docker compose exec -T backend python "test/test_$t.py" 2>/dev/null | tail -1
     done

@@ -200,13 +200,14 @@ const TOURS = {
   catalogs: () => [
     step(card('Categorías'), 'Categorías', 'Los tipos de problema que el usuario elige al levantar un ticket. Elige una para ver sus subcategorías.', 'right'),
     step(card('Grupos de aviso'), 'Grupos de aviso', 'Quién recibe correo cuando llega un ticket de cierta categoría.', 'top'),
-    step(card('Ubicaciones'), 'Ubicaciones', 'Sucursales, CEDIS, corporativos y franquicias.', 'top'),
-    step(card('Departamentos'), 'Departamentos', 'Cada usuario pertenece a uno. Los desactivados ya no se ofrecen al dar de alta.', 'top'),
+    step(card('Ubicaciones'), 'Ubicaciones', 'Sucursales, CEDIS, corporativos y franquicias. Con <b>Carga masiva</b> agregas varias desde un Excel.', 'top'),
+    step(card('Departamentos'), 'Departamentos', 'Cada usuario pertenece a uno. Los desactivados ya no se ofrecen al dar de alta. También tiene <b>Carga masiva</b>.', 'top'),
     HELP,
   ],
 
   users: () => [
     step($('new-user'), 'Nuevo usuario', 'Da de alta una cuenta: nombre, correo, ubicación, departamento (obligatorio) y rol. Ahí mismo decides si <b>puede autorizar tickets</b> y qué <b>supervisa</b>; la ventana tiene su propia guía.', 'bottom', 'end'),
+    step($('bulk-users'), 'Carga masiva', 'Da de alta a varios usuarios a la vez: descarga la plantilla de Excel, llénala y súbela. El sistema la revisa antes de crear las cuentas.', 'bottom', 'end'),
     step($('users-filters'), 'Filtros', 'Busca por nombre o correo y filtra por rol, ubicación o departamento.', 'bottom'),
     step($('users-table'), 'Usuarios', 'Con el lápiz editas a un usuario: sus datos, rol, departamento, contraseña, autorizaciones, supervisión o si está activo. El escudo junto al rol indica que puede autorizar tickets.', 'top'),
     HELP,

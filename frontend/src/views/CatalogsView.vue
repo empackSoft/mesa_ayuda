@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import http, { errorMessage } from '../api/http'
+import BulkImportDialog from '../components/BulkImportDialog.vue'
 import { LOCATION_TYPE_ICONS, LOCATION_TYPE_LABELS, LOCATION_TYPE_PLURALS } from '../utils/labels'
 
 // Catálogo de incidencias (categorías), subincidencias (subcategorías), ubicaciones y departamentos.
@@ -31,6 +32,23 @@ const notice = ref({ show: false, text: '', color: 'success' })
 const newIncidencia = ref('')
 const newSub = ref('')
 const savingNew = ref('')
+
+// Carga masiva desde Excel (departamentos y ubicaciones)
+const bulkDialog = ref(false)
+const bulkKind = ref('locations')
+
+function openBulk(kind) {
+  bulkKind.value = kind
+  bulkDialog.value = true
+}
+
+function onBulkCreated(count) {
+  const [one, many] = bulkKind.value === 'locations'
+    ? ['ubicación creada', 'ubicaciones creadas']
+    : ['departamento creado', 'departamentos creados']
+  notify(`${count} ${count === 1 ? one : many}`)
+  load()
+}
 
 const editing = ref(null) // { kind: 'incidencia' | 'sub', item, name }
 const savingEdit = ref(false)
@@ -533,6 +551,15 @@ async function saveEdit() {
         </div>
       </div>
       <v-spacer />
+      <v-btn
+        variant="tonal"
+        color="primary"
+        prepend-icon="file-spreadsheet"
+        data-tour="bulk-locations"
+        @click="openBulk('locations')"
+      >
+        Carga masiva
+      </v-btn>
       <v-text-field
         v-model="locationSearch"
         prepend-inner-icon="search"
@@ -648,6 +675,15 @@ async function saveEdit() {
         </div>
       </div>
       <v-spacer />
+      <v-btn
+        variant="tonal"
+        color="primary"
+        prepend-icon="file-spreadsheet"
+        data-tour="bulk-departments"
+        @click="openBulk('departments')"
+      >
+        Carga masiva
+      </v-btn>
       <v-text-field
         v-model="departmentSearch"
         prepend-inner-icon="search"
@@ -721,6 +757,8 @@ async function saveEdit() {
       </v-card-actions>
     </v-card>
   </v-dialog>
+
+  <BulkImportDialog v-model="bulkDialog" :kind="bulkKind" @created="onBulkCreated" />
 
   <v-snackbar v-model="notice.show" :color="notice.color" timeout="4000" location="bottom right">
     {{ notice.text }}

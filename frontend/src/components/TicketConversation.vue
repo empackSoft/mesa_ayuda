@@ -251,7 +251,7 @@ defineExpose({ load })
 </script>
 
 <template>
-  <v-card class="pa-5">
+  <v-card class="pa-5 conversation">
     <div class="d-flex align-center mb-4">
       <v-icon icon="message-square" size="18" class="mr-2 text-secondary-label" />
       <span class="font-weight-medium">Conversación</span>
@@ -300,7 +300,7 @@ defineExpose({ load })
     </div>
 
     <form v-else @submit.prevent="send">
-      <div class="composer-wrap">
+      <div class="composer-wrap" data-tour="ticket-composer">
         <v-textarea
           ref="composer"
           v-model="body"
@@ -428,6 +428,11 @@ defineExpose({ load })
 </template>
 
 <style scoped>
+/* El buscador de @ puede ser más largo que la tarjeta: que no se corte */
+.conversation {
+  overflow: visible;
+  z-index: 1;
+}
 .thread {
   display: flex;
   flex-direction: column;

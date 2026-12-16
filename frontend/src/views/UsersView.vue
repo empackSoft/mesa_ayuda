@@ -1,10 +1,11 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import http, { errorMessage } from '../api/http'
 import { departmentsApi, locationsApi, usersApi } from '../api/tickets'
 import { useAuthStore } from '../stores/auth'
 import { formatDate, initials } from '../utils/format'
 import { LOCATION_TYPE_LABELS, ROLE_LABELS, label } from '../utils/labels'
+import { startTour, stopTour, takeUserFormTour } from '../utils/tour'
 
 // Administración de usuarios. Solo admin. No se borran: se desactivan.
 
@@ -56,6 +57,24 @@ const fields = ref({})
 const showPassword = ref(false)
 const saving = ref(false)
 const formError = ref('')
+
+// Guía de la ventana: explica autorizaciones y supervisión. Sale sola la primera vez que se
+// abre "Nuevo usuario"; después, con el botón "Guía".
+const touring = ref(false) // mientras está abierta, Esc cierra la guía y no la ventana
+function startFormTour() {
+  touring.value = true
+  startTour({
+    routeName: 'user-form',
+    editing: !!editing.value,
+    smoothScroll: false,
+    // Se espera un momento: el mismo Esc que cierra la guía no debe cerrar la ventana
+    onDone: () => setTimeout(() => (touring.value = false), 200),
+  })
+}
+function onDialogOpened() {
+  if (!editing.value && takeUserFormTour(auth.user?.id)) startFormTour()
+}
+onUnmounted(stopTour)
 
 // Supervisión: ve los tickets de ciertas ubicaciones, personas o departamentos sin que lo mencionen
 const NOTIFY_ITEMS = [
@@ -184,6 +203,7 @@ function isSelf(u) {
 }
 
 function openCreate() {
+  stopTour()
   editing.value = null
   fields.value = {
     name: '', email: '', role: 'user', location_id: null, department_id: null, password: '', is_active: true,
@@ -196,6 +216,7 @@ function openCreate() {
 }
 
 function openEdit(u) {
+  stopTour()
   editing.value = u
   fields.value = {
     name: u.name,
@@ -398,11 +419,29 @@ async function save() {
     </v-data-table>
   </v-card>
 
-  <v-dialog v-model="dialog" max-width="600" :persistent="saving" scrollable>
+  <v-dialog
+    v-model="dialog"
+    max-width="600"
+    :persistent="saving || touring"
+    scrollable
+    @after-enter="onDialogOpened"
+  >
     <v-card class="pa-2">
       <v-card-title class="d-flex align-center pt-4 px-5">
         <span class="text-h6">{{ editing ? 'Editar usuario' : 'Nuevo usuario' }}</span>
         <v-spacer />
+        <v-btn
+          variant="tonal"
+          color="primary"
+          size="small"
+          prepend-icon="circle-help"
+          class="ml-2 mr-1"
+          :disabled="saving"
+          title="Cómo llenar esta ventana: autorizaciones y supervisión"
+          @click="startFormTour"
+        >
+          Guía
+        </v-btn>
         <v-btn icon="x" variant="text" size="small" :disabled="saving" @click="dialog = false" />
       </v-card-title>
 
@@ -410,50 +449,56 @@ async function save() {
         <v-alert v-if="formError" type="error" density="compact" class="mb-4">{{ formError }}</v-alert>
 
         <v-form ref="form" @submit.prevent="save">
-          <label class="field-label">Nombre completo</label>
-          <v-text-field v-model="fields.name" :rules="[rules.name]" maxlength="150" class="mb-1" />
+          <div data-tour="uf-data">
+            <label class="field-label">Nombre completo</label>
+            <v-text-field v-model="fields.name" :rules="[rules.name]" maxlength="150" class="mb-1" />
 
-          <label class="field-label">Correo</label>
-          <v-text-field
-            v-model="fields.email"
-            type="email"
-            :rules="[rules.email]"
-            maxlength="150"
-            autocomplete="off"
-            class="mb-1"
-          />
+            <label class="field-label">Correo</label>
+            <v-text-field
+              v-model="fields.email"
+              type="email"
+              :rules="[rules.email]"
+              maxlength="150"
+              autocomplete="off"
+              class="mb-1"
+            />
+          </div>
 
-          <label class="field-label">Ubicación</label>
-          <v-autocomplete
-            v-model="fields.location_id"
-            :items="locationItems"
-            item-props
-            :rules="locationRules"
-            placeholder="Sin ubicación"
-            clearable
-            hint="Sus tickets se registran en automático con esta ubicación."
-            persistent-hint
-            class="mb-3"
-          />
+          <div data-tour="uf-place">
+            <label class="field-label">Ubicación</label>
+            <v-autocomplete
+              v-model="fields.location_id"
+              :items="locationItems"
+              item-props
+              :rules="locationRules"
+              placeholder="Sin ubicación"
+              clearable
+              hint="Sus tickets se registran en automático con esta ubicación."
+              persistent-hint
+              class="mb-3"
+            />
 
-          <label class="field-label">Departamento</label>
-          <v-autocomplete
-            v-model="fields.department_id"
-            :items="departmentItems"
-            :rules="departmentRules"
-            placeholder="Elige un departamento"
-            class="mb-1"
-          />
+            <label class="field-label">Departamento</label>
+            <v-autocomplete
+              v-model="fields.department_id"
+              :items="departmentItems"
+              :rules="departmentRules"
+              placeholder="Elige un departamento"
+              class="mb-1"
+            />
+          </div>
 
-          <label class="field-label">Rol</label>
-          <v-select
-            v-model="fields.role"
-            :items="roleItems"
-            :disabled="editing && isSelf(editing)"
-            :hint="editing && isSelf(editing) ? 'No puedes cambiar tu propio rol' : ''"
-            persistent-hint
-            class="mb-3"
-          />
+          <div data-tour="uf-role">
+            <label class="field-label">Rol</label>
+            <v-select
+              v-model="fields.role"
+              :items="roleItems"
+              :disabled="editing && isSelf(editing)"
+              :hint="editing && isSelf(editing) ? 'No puedes cambiar tu propio rol' : ''"
+              persistent-hint
+              class="mb-3"
+            />
+          </div>
 
           <label class="field-label">{{ editing ? 'Nueva contraseña (opcional)' : 'Contraseña' }}</label>
           <v-text-field
@@ -469,78 +514,86 @@ async function save() {
             @click:append-inner="showPassword = !showPassword"
           />
 
-          <v-switch
-            v-model="fields.can_authorize"
-            color="primary"
-            inset
-            hide-details
-            label="Puede autorizar tickets"
-          />
-          <p class="text-caption text-secondary-label mb-3">
-            Supervisores, jefes o directores: se les puede pedir con @ que autoricen un ticket.
-            A los demás solo se les puede mencionar.
-          </p>
+          <div data-tour="uf-authorize">
+            <v-switch
+              v-model="fields.can_authorize"
+              color="primary"
+              inset
+              hide-details
+              label="Puede autorizar tickets"
+            />
+            <p class="text-caption text-secondary-label mb-3">
+              Supervisores, jefes o directores: se les puede pedir con @ que autoricen un ticket.
+              A los demás solo se les puede mencionar.
+            </p>
+          </div>
 
           <v-divider class="mb-4" />
-          <div class="d-flex align-center ga-2 mb-1">
-            <v-icon icon="users" size="18" class="text-secondary-label" />
-            <span class="text-subtitle-2">Supervisión</span>
-            <v-progress-circular v-if="loadingSupervision" indeterminate size="14" width="2" />
+          <div data-tour="uf-supervision">
+            <div class="d-flex align-center ga-2 mb-1">
+              <v-icon icon="users" size="18" class="text-secondary-label" />
+              <span class="text-subtitle-2">Supervisión</span>
+              <v-progress-circular v-if="loadingSupervision" indeterminate size="14" width="2" />
+            </div>
+            <p class="text-caption text-secondary-label mb-3">
+              Ve los tickets de lo que elijas (también los anteriores) sin que lo mencionen.
+              Puede escribir en la conversación, pero no cambiar estados. Elige una o varias opciones.
+            </p>
+
+            <div data-tour="uf-scope">
+              <label class="field-label">Ubicaciones</label>
+              <v-autocomplete
+                v-model="supervision.location"
+                :items="supervisionLocationItems"
+                item-props
+                multiple
+                chips
+                closable-chips
+                clearable
+                placeholder="Ej. las sucursales de su región"
+                :disabled="loadingSupervision"
+                class="mb-1"
+              />
+
+              <label class="field-label">Personas</label>
+              <v-autocomplete
+                v-model="supervision.user"
+                :items="supervisionPeopleItems"
+                item-props
+                multiple
+                chips
+                closable-chips
+                clearable
+                placeholder="Ej. sus vendedores"
+                :disabled="loadingSupervision"
+                class="mb-1"
+              />
+
+              <label class="field-label">Departamentos</label>
+              <v-autocomplete
+                v-model="supervision.department"
+                :items="supervisionDepartmentItems"
+                multiple
+                chips
+                closable-chips
+                clearable
+                placeholder="Todo el departamento"
+                :disabled="loadingSupervision"
+                class="mb-1"
+              />
+            </div>
+
+            <div data-tour="uf-level">
+              <label class="field-label">Avisos por correo</label>
+              <v-select
+                v-model="supervision.level"
+                :items="NOTIFY_ITEMS"
+                item-props
+                :disabled="loadingSupervision || !supervisionCount"
+                class="mb-3"
+              />
+            </div>
           </div>
-          <p class="text-caption text-secondary-label mb-3">
-            Ve los tickets de lo que elijas (también los anteriores) sin que lo mencionen.
-            Puede escribir en la conversación, pero no cambiar estados. Elige una o varias opciones.
-          </p>
-
-          <label class="field-label">Ubicaciones</label>
-          <v-autocomplete
-            v-model="supervision.location"
-            :items="supervisionLocationItems"
-            item-props
-            multiple
-            chips
-            closable-chips
-            clearable
-            placeholder="Ej. las sucursales de su región"
-            :disabled="loadingSupervision"
-            class="mb-1"
-          />
-
-          <label class="field-label">Personas</label>
-          <v-autocomplete
-            v-model="supervision.user"
-            :items="supervisionPeopleItems"
-            item-props
-            multiple
-            chips
-            closable-chips
-            clearable
-            placeholder="Ej. sus vendedores"
-            :disabled="loadingSupervision"
-            class="mb-1"
-          />
-
-          <label class="field-label">Departamentos</label>
-          <v-autocomplete
-            v-model="supervision.department"
-            :items="supervisionDepartmentItems"
-            multiple
-            chips
-            closable-chips
-            clearable
-            placeholder="Todo el departamento"
-            :disabled="loadingSupervision"
-            class="mb-1"
-          />
-
-          <label class="field-label">Avisos por correo</label>
-          <v-select
-            v-model="supervision.level"
-            :items="NOTIFY_ITEMS"
-            item-props
-            :disabled="loadingSupervision || !supervisionCount"
-            class="mb-3"
-          />
 
           <v-switch
             v-if="editing"
@@ -560,7 +613,7 @@ async function save() {
       <v-card-actions class="px-5 pb-4">
         <v-spacer />
         <v-btn variant="text" :disabled="saving" @click="dialog = false">Cancelar</v-btn>
-        <v-btn color="primary" :loading="saving" @click="save">
+        <v-btn color="primary" :loading="saving" data-tour="uf-save" @click="save">
           {{ editing ? 'Guardar cambios' : 'Crear usuario' }}
         </v-btn>
       </v-card-actions>

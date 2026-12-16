@@ -229,7 +229,7 @@ function onCreated(ticket, failed) {
 
   <v-alert v-if="error" type="error" class="mb-4">{{ error }}</v-alert>
 
-  <v-tabs v-if="!auth.isStaff && auth.supervises" v-model="scope" color="primary" class="mb-3">
+  <v-tabs v-if="!auth.isStaff && auth.supervises" v-model="scope" color="primary" class="mb-3" data-tour="ticket-scope">
     <v-tab value="mine" prepend-icon="ticket">Mis tickets</v-tab>
     <v-tab value="team" prepend-icon="users">De mi equipo</v-tab>
   </v-tabs>

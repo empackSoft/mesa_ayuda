@@ -330,7 +330,7 @@ watch(ticketId, load, { immediate: true })
     </v-alert>
 
     <!-- Mencionado: me piden autorizar -->
-    <v-card v-if="canDecide" class="pa-5 mb-4 decision-card">
+    <v-card v-if="canDecide" class="pa-5 mb-4 decision-card" data-tour="ticket-decision">
       <div class="d-flex align-center mb-2">
         <v-icon icon="shield-check" size="20" class="mr-2 text-primary" />
         <span class="font-weight-medium">Se solicita tu autorización</span>
@@ -446,7 +446,7 @@ watch(ticketId, load, { immediate: true })
         </v-card>
 
         <!-- Personas mencionadas y sus autorizaciones -->
-        <v-card v-if="participants.length" class="pa-5">
+        <v-card v-if="participants.length" class="pa-5" data-tour="ticket-participants">
           <div class="d-flex align-center mb-3">
             <v-icon icon="at-sign" size="18" class="mr-2 text-secondary-label" />
             <span class="font-weight-medium">Personas mencionadas</span>

@@ -52,8 +52,8 @@ watch(tab, load, { immediate: true })
   </header>
 
   <v-tabs v-if="auth.canAuthorize" v-model="tab" color="primary" class="mb-4">
-    <v-tab value="pending" prepend-icon="shield-check">Por autorizar</v-tab>
-    <v-tab value="all" prepend-icon="at-sign">Donde me mencionan</v-tab>
+    <v-tab value="pending" data-tour="auth-tab-pending" prepend-icon="shield-check">Por autorizar</v-tab>
+    <v-tab value="all" data-tour="auth-tab-all" prepend-icon="at-sign">Donde me mencionan</v-tab>
   </v-tabs>
 
   <v-alert v-if="error" type="error" class="mb-4">
@@ -65,14 +65,15 @@ watch(tab, load, { immediate: true })
 
   <v-progress-linear v-if="loading" indeterminate color="primary" class="mb-4" />
 
-  <v-card v-if="!loading && !error && !tickets.length" class="pa-8">
+  <v-card v-if="!loading && !error && !tickets.length" class="pa-8" data-tour="auth-empty">
     <v-empty-state :title="empty.title" :text="empty.text" icon="inbox" />
   </v-card>
 
   <div v-else class="d-flex flex-column ga-3">
     <v-card
-      v-for="t in tickets"
+      v-for="(t, i) in tickets"
       :key="t.id"
+      :data-tour="i === 0 ? 'auth-ticket' : undefined"
       :to="{ name: 'ticket-detail', params: { id: t.id } }"
       class="pa-4"
     >

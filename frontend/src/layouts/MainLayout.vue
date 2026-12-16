@@ -95,7 +95,11 @@ function waitForContent(timeout = 4000) {
 async function runTour() {
   if (mobile.value) drawer.value = false
   await waitForContent()
-  startTour({ routeName: router.currentRoute.value.name, isStaff: auth.isStaff })
+  startTour({
+    routeName: router.currentRoute.value.name,
+    isStaff: auth.isStaff,
+    canAuthorize: auth.canAuthorize,
+  })
 }
 
 // Al iniciar sesión: sonido de temporada y visita guiada (si está activada).
